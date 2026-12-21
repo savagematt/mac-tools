@@ -9,23 +9,23 @@ high-quality stereo to the mono, low-quality profile used for phone calls.
 They often stay that way after the mic is no longer in use. btmic shows when
 that has happened, who is listening, and gets you back to stereo.
 
-## What it shows
+## Usage
 
-The menu bar icon is headphones in stereo and a phone in call mode. It reads
-"mic" next to the icon while any app is listening to a microphone. Click it
-for:
+The icon is headphones in stereo and a phone in call mode, with "mic" next to
+it while an app is recording.
 
-- the headphones' mode: stereo or call mode
-- the default input (mic)
-- every app listening to a mic, and which mic. An app using the headphone mic
-  is flagged, since that is what forces call mode.
-- **Force out of call mode**: moves the default input to the built-in mic and,
-  if the headphones are still in call mode, reconnects them. If an app is
-  holding the headphone mic, it names the app instead.
-- **Keep Bluetooth mics off the default input**: turns the guard (below) on
-  and off. Shown only when the guard is installed.
+The menu lists the headphones' mode, the default input, and the apps
+recording and from which mic. An app recording from the headphone mic is
+marked ⚠︎.
 
-The same information is available in a terminal:
+**Force out of call mode** sets the default input to the built-in mic. If the
+headphones stay in call mode, it reconnects them, unless an app is recording
+from the headphone mic, in which case it tells you which app.
+
+**Keep Bluetooth mics off the default input** turns the guard (see below) on
+or off. It only appears when the guard is installed.
+
+For the same information in a terminal:
 
 ```sh
 ~/Applications/btmic.app/Contents/MacOS/btmic --status
