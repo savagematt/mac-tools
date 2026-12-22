@@ -289,6 +289,7 @@ struct Row: View {
             }
             .padding(.leading, CGFloat(depth) * 16)
             Spacer(minLength: 12)
+            lastUse
             change.frame(width: 110, alignment: .trailing)
             // The faint bar behind is the parent directory, on the same scale.
             GeometryReader { g in
@@ -308,6 +309,8 @@ struct Row: View {
         .contextMenu {
             Button(node.path.isEmpty ? "Rescan everything" : "Rescan this folder") { model.rescan(node.path) }
                 .disabled(model.scanning)
+            Button("Check when files were last used") { model.checkLastUse(node.path) }
+                .disabled(model.checking != nil || gone)
             Divider()
             StageButton(model: model, path: path, size: node.size, isFolder: true, gone: gone)
             Divider()
@@ -319,6 +322,27 @@ struct Row: View {
                 NSPasteboard.general.setString(model.fullPath(node.path), forType: .string)
             }
         }
+    }
+
+    @ViewBuilder private var lastUse: some View {
+        if model.checking == node.path {
+            ProgressView().controlSize(.small)
+        } else if let found = model.activity[node.path] {
+            Text(found.latest.map { "used \($0.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated)))" }
+                    ?? "no files")
+                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                .help(explain(found))
+        }
+    }
+
+    private func explain(_ found: Activity) -> String {
+        func when(_ d: Date?) -> String { d?.formatted(date: .abbreviated, time: .shortened) ?? "never" }
+        return """
+            Latest change to a file in here: \(when(found.modified))
+            Latest recorded read: \(when(found.accessed))
+            \(found.file.map { "Newest: " + model.fullPath($0) } ?? "")
+            macOS only records the first read after a file changes, so it may have been used since.
+            """
     }
 
     private func bar(_ color: Color, _ width: CGFloat, _ size: Int64) -> some View {

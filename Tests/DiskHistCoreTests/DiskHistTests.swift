@@ -374,3 +374,26 @@ private func snapshot(_ day: String, _ dirs: [String: Int64]) -> Snapshot {
     #expect(throws: (any Error).self) { try store.addDeletions([first]) }
     #expect(try Data(contentsOf: log) == Data("broken".utf8))
 }
+
+@Test func activityIsTheLatestOfTheFilesInside() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try FileManager.default.createDirectory(at: dir.appendingPathComponent("a/b/c"), withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: dir.appendingPathComponent("a/empty"), withIntermediateDirectories: true)
+    func make(_ name: String, accessed: Int, modified: Int) throws {
+        let path = dir.appendingPathComponent(name).path
+        try Data("x".utf8).write(to: URL(fileURLWithPath: path))
+        var times = [timeval(tv_sec: accessed, tv_usec: 0), timeval(tv_sec: modified, tv_usec: 0)]
+        #expect(utimes(path, &times) == 0)
+    }
+    try make("a/old", accessed: 1_000, modified: 500)
+    try make("a/b/read", accessed: 9_000, modified: 100)
+    try make("a/b/c/written", accessed: 200, modified: 5_000)
+
+    let found = try activity(root: dir.path, path: "a", wanted: ["a/b", "a/empty"])
+    func at(_ t: Double) -> Date { Date(timeIntervalSince1970: t) }
+    #expect(Set(found.keys) == ["a", "a/b", "a/empty"])
+    #expect(found["a"] == Activity(accessed: at(9_000), modified: at(5_000), file: "a/b/read"))
+    #expect(found["a/b"] == found["a"])
+    #expect(found["a/empty"] == Activity())
+}

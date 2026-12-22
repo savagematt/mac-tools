@@ -48,6 +48,10 @@ final class DiskModel: ObservableObject {
     /// The bytes we expect this scan to find, for the progress bar.
     @Published private(set) var expected: Int64 = 0
     @Published var error: String?
+    /// When files were last used, for the folders that have been checked.
+    @Published private(set) var activity: [String: Activity] = [:]
+    /// The folder being checked.
+    @Published private(set) var checking: String?
     @Published private(set) var staging = Staging()
     /// Why staged items couldn't be trashed.
     @Published var trashFailures: [String] = []
@@ -129,6 +133,25 @@ final class DiskModel: ObservableObject {
             try settings.store.saveStaging(staging)
         } catch {
             self.error = "\(error)"
+        }
+    }
+
+    func checkLastUse(_ path: String) {
+        guard checking == nil, let latest else { return }
+        checking = path
+        error = nil
+        let root = latest.root
+        let wanted = Set(latest.dirs.keys)
+        Task {
+            do {
+                let found = try await Task.detached(priority: .userInitiated) {
+                    try DiskHistCore.activity(root: root, path: path, wanted: wanted)
+                }.value
+                activity.merge(found) { $1 }
+            } catch {
+                self.error = "\(error)"
+            }
+            checking = nil
         }
     }
 

@@ -39,6 +39,11 @@ scan. Right-click a file or folder to stage it for deletion. A bar then shows wh
 deleting everything staged would gain, with a button that moves it all to the
 Trash. The Cleanup tab keeps a log of each of these cleanups.
 
+Right-click a folder and choose "Check when files were last used" to see, for it
+and the folders listed inside it, the latest date any file there was changed or
+read. macOS only records the first read after a file changes, so a folder may
+have been used more recently than this says.
+
 Sizes are space allocated on disk. Hard links are counted once; APFS clones are
 counted each time. Cloud files that aren't downloaded count as nothing, and
 stay that way. Other volumes are not scanned.
