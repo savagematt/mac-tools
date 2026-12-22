@@ -18,6 +18,13 @@ The menu lists the headphones' mode, the default input, and the apps
 recording and from which mic. An app recording from the headphone mic is
 marked ⚠︎.
 
+**Mic history…** opens a window showing which apps used a mic and when the
+headphones were in call mode: a timeline of the last 24 hours, or time per app
+by day or month. It is recorded only while btmic is running, and stays on this
+Mac, in `~/Library/Application Support/btmic/history.json`. It gets sparser with
+age: every session for 30 days, then daily totals for a year, then monthly
+totals. `./test.sh` tests that.
+
 **Force out of call mode** sets the default input to the built-in mic. If the
 headphones stay in call mode, it reconnects them, unless an app is recording
 from the headphone mic, in which case it tells you which app.

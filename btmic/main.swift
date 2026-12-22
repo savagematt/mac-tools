@@ -2,10 +2,13 @@
 // stereo or call mode, which apps are listening to a mic, and can force the
 // headphones out of call mode.
 //
+// It also keeps a history of mic use (History.swift, HistoryWindow.swift).
+//
 // `btmic --status` prints the same information in a terminal.
 import Cocoa
 import CoreAudio
 import IOBluetooth
+import SwiftUI
 
 // MARK: - Core Audio
 
@@ -216,17 +219,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let menu = NSMenu()
     var message: String?
     var timer: Timer?
+    let historyFile = HistoryFile.standard
+    let historyModel = HistoryModel()
+    var history = History()
+    var saved = Date.distantPast
+    var historyWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ n: Notification) {
         menu.delegate = self
         item.menu = menu
+        history = historyFile.load()
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
         timer?.tolerance = 0.5
+        // Keep recording while a menu is open.
+        if let timer { RunLoop.main.add(timer, forMode: .common) }
+    }
+
+    func applicationWillTerminate(_ n: Notification) { historyFile.save(history) }
+
+    /// Adds what's happening now to the history, saving when something starts
+    /// or stops and otherwise once a minute.
+    func note(_ listeners: [Listener], callMode: Bool) {
+        let now = Date()
+        var active = listeners.map { Span(app: $0.app, start: now, end: now, mics: $0.mics, headset: $0.bluetooth) }
+        if callMode { active.append(Span(app: callModeKey, start: now, end: now)) }
+        let changed = history.record(active, at: now)
+        if changed || now.timeIntervalSince(saved) >= 60 {
+            history.compact(now: now)
+            historyFile.save(history)
+            saved = now
+        }
+        if historyWindow?.isVisible == true { historyModel.history = history }
     }
 
     func refresh() {
-        let h = headset(), listening = !micListeners().isEmpty
+        let h = headset(), listeners = micListeners(), listening = !listeners.isEmpty
+        note(listeners, callMode: h?.callMode == true)
         let symbol = h?.callMode == true ? "phone.fill" : "headphones"
         let img = NSImage(systemSymbolName: symbol, accessibilityDescription: h?.mode ?? "No headphones")
         img?.isTemplate = true
@@ -271,6 +300,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(.separator())
 
+        _ = action("Mic history…", #selector(showHistory))
         _ = action("Force out of call mode", #selector(fix), enabled: h?.callMode == true)
         if guardInstalled {
             let g = action("Keep Bluetooth mics off the default input", #selector(toggleGuard))
@@ -279,6 +309,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let message { line(message) }
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit btmic", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+    }
+
+    @objc func showHistory() {
+        historyModel.history = history
+        if historyWindow == nil {
+            let w = NSWindow(contentViewController: NSHostingController(rootView: HistoryView(model: historyModel)))
+            w.title = "Mic history"
+            w.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            w.setContentSize(NSSize(width: 720, height: 600))
+            w.isReleasedWhenClosed = false
+            w.center()
+            historyWindow = w
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        historyWindow?.makeKeyAndOrderFront(nil)
     }
 
     @objc func fix() {
