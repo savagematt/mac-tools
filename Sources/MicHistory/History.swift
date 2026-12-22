@@ -77,12 +77,14 @@ public struct History: Codable, Sendable {
     public var months: [Total] = []
     /// Every app seen, in the order first seen, so each keeps its colour.
     public var apps: [String] = []
+    /// When recording first began.
+    public var since: Date?
 
     /// The start of each span still going, and when we last looked.
     private var open: [String: Date] = [:]
     private var lastSeen: Date?
 
-    enum CodingKeys: String, CodingKey { case spans, days, months, apps }
+    enum CodingKeys: String, CodingKey { case spans, days, months, apps, since }
 
     public init() {}
 
@@ -93,6 +95,7 @@ public struct History: Codable, Sendable {
     public mutating func record(_ active: [Span], at now: Date, interval: TimeInterval = 2) -> Bool {
         if let last = lastSeen, now.timeIntervalSince(last) > 30 || now < last { open = [:] }
         lastSeen = now
+        if since == nil { since = now }
         let before = Set(open.keys)
         var still: [String: Date] = [:]
         for a in active {
@@ -129,6 +132,11 @@ public struct History: Codable, Sendable {
                 return m
             })
         }
+    }
+
+    /// Each time an app used the mic, newest first, for as long as sessions are kept.
+    public var accesses: [Span] {
+        spans.filter { $0.app != callModeKey }.sorted { $0.start > $1.start }
     }
 
     /// Totals per day since `first` (a day), from sessions and daily totals.

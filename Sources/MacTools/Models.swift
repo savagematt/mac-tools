@@ -24,6 +24,7 @@ final class HeadphonesModel: ObservableObject {
     private let file: HistoryFile
     private var saved = Date.distantPast
     private var recording = History()
+    private var watched = Set<AudioObjectID>()
 
     init(file: HistoryFile = .standard) { self.file = file }
 
@@ -40,7 +41,26 @@ final class HeadphonesModel: ObservableObject {
                 }
             }
         }
+        var processes = addr(kAudioHardwarePropertyProcessObjectList)
+        AudioObjectAddPropertyListenerBlock(sys, &processes, .main) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.watchProcesses() }
+        }
+        watchProcesses()
         enforceGuard()
+    }
+
+    /// Looks again as soon as any process starts or stops recording, so that
+    /// brief uses of the mic aren't missed between refreshes.
+    private func watchProcesses() {
+        let now = Set(ids(sys, kAudioHardwarePropertyProcessObjectList))
+        for p in now.subtracting(watched) {
+            var running = addr(kAudioProcessPropertyIsRunningInput)
+            AudioObjectAddPropertyListenerBlock(p, &running, .main) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.refresh() }
+            }
+        }
+        watched = now
+        refresh()
     }
 
     private func enforceGuard() {

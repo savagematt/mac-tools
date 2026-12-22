@@ -21,13 +21,15 @@ func duration(_ seconds: Double) -> String {
 }
 
 enum HistoryRange: String, CaseIterable, Identifiable {
-    case day = "24 hours", week = "Week", month = "Month", year = "Year", all = "All"
+    case log = "Log", day = "24 hours", week = "Week", month = "Month", year = "Year", all = "All"
     var id: Self { self }
 }
 
 struct HistoryView: View {
     let history: History
-    @State var range = HistoryRange.week
+    /// The apps recording now.
+    var live: Set<String> = []
+    @State var range = HistoryRange.log
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -38,7 +40,9 @@ struct HistoryView: View {
             .labelsHidden()
             .fixedSize()
 
-            if range == .day {
+            if range == .log {
+                LogView(history: history, live: live)
+            } else if range == .day {
                 DayView(history: history)
             } else {
                 PeriodView(history: history, range: range)
@@ -64,6 +68,61 @@ private struct Empty: View {
             .multilineTextAlignment(.center)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private extension Span {
+    var rowID: String { "\(start.timeIntervalSinceReferenceDate) \(app)" }
+}
+
+/// Which app used the mic and when, a section per day.
+private struct LogView: View {
+    let history: History
+    let live: Set<String>
+
+    var body: some View {
+        let entries = history.accesses
+        let days = Dictionary(grouping: entries) { Calendar.current.startOfDay(for: $0.start) }
+        // The newest entry of each app still recording.
+        let ongoing = live.compactMap { app in entries.first { $0.app == app } }
+
+        if entries.isEmpty {
+            Text("No app has used the mic" + (history.since.map {
+                " since MacTools started watching, on \($0.formatted(.dateTime.day().month().hour().minute()))."
+            } ?? " yet."))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            List {
+                ForEach(days.keys.sorted(by: >), id: \.self) { day in
+                    Section(day.formatted(.dateTime.weekday(.wide).day().month(.wide))) {
+                        // Rows need ids that are unique across sections.
+                        ForEach(days[day]!, id: \.rowID) { s in
+                            row(s, ongoing: ongoing.contains(s))
+                        }
+                    }
+                }
+            }
+            .listStyle(.inset)
+            Text("Sessions are listed for 30 days; after that only totals are kept.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func row(_ s: Span, ongoing: Bool) -> some View {
+        let time = Date.FormatStyle.dateTime.hour().minute().second()
+        return HStack(spacing: 10) {
+            Text(s.start.formatted(time) + " – " + (ongoing ? "now" : s.end.formatted(time)))
+                .monospacedDigit().foregroundStyle(.secondary).frame(width: 180, alignment: .leading)
+            Swatch(color: HistoryView.color(s.app, history))
+            Text(s.app)
+            Text(s.mics.joined(separator: ", ")).foregroundStyle(.secondary).lineLimit(1)
+            if s.headset {
+                Label("headphone mic", systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+            }
+            Spacer()
+            Text(ongoing ? "recording" : duration(s.end.timeIntervalSince(s.start))).monospacedDigit()
+        }
     }
 }
 
@@ -145,7 +204,7 @@ private struct PeriodView: View {
         case .week: return history.daily(since: back(.day, 6))
         case .month: return history.daily(since: back(.day, 29))
         case .year: return history.monthly(since: String(back(.month, 11).prefix(7)))
-        case .day, .all: return history.monthly()
+        case .log, .day, .all: return history.monthly()
         }
     }
 
@@ -217,7 +276,7 @@ private struct PeriodView: View {
         case .week: start = cal.date(byAdding: .day, value: -7, to: end)!
         case .month: start = cal.date(byAdding: .day, value: -30, to: end)!
         case .year: start = cal.date(byAdding: .month, value: -12, to: end)!
-        case .day, .all: start = all.map { date($0.period) }.min() ?? cal.date(byAdding: .month, value: -1, to: end)!
+        case .log, .day, .all: start = all.map { date($0.period) }.min() ?? cal.date(byAdding: .month, value: -1, to: end)!
         }
         return Swift.min(start, end.addingTimeInterval(-86400))...end
     }

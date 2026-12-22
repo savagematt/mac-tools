@@ -1,6 +1,6 @@
 #!/bin/sh
-# Double-click this in Finder to build MacTools, install it in ~/Applications
-# and open it. It takes over from the separate btmic app and its guard, and
+# Double-click this in Finder to build MacTools, install it and open it. It goes
+# in ~/Applications, or over the copy in /Applications if there is one. It takes over from the separate btmic app and its guard, and
 # from diskhist, removing them.
 set -e
 cd "$(dirname "$0")"
@@ -29,8 +29,10 @@ fi
 rm -rf "$HOME/Applications/btmic.app" "$HOME/Applications/diskhist.app"
 rm -f "$HOME/.local/bin/diskhist"
 
-mkdir -p "$HOME/Applications"
-rm -rf "$HOME/Applications/MacTools.app"
-cp -R build/MacTools.app "$HOME/Applications/"
-open "$HOME/Applications/MacTools.app"
-echo "Installed ~/Applications/MacTools.app"
+dir="$HOME/Applications"
+[ -d /Applications/MacTools.app ] && dir=/Applications
+mkdir -p "$dir"
+rm -rf "$dir/MacTools.app"
+cp -R build/MacTools.app "$dir/"
+open "$dir/MacTools.app"
+echo "Installed $dir/MacTools.app"

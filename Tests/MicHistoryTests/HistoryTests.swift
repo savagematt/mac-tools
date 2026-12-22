@@ -29,6 +29,17 @@ private let zoom = Span(app: "zoom", start: .distantPast, end: .distantPast, mic
     #expect(h.apps == ["zoom"], "apps are listed once")
 }
 
+@Test func logListsAppsNewestFirstWithoutCallMode() {
+    var h = History()
+    let t = at(2026, 1, 1)
+    h.record([], at: t)
+    h.record([zoom, Span(app: callModeKey, start: t, end: t)], at: t + 2)
+    h.record([], at: t + 4)
+    h.record([Span(app: "Discord", start: t, end: t)], at: t + 6)
+    #expect(h.accesses.map(\.app) == ["Discord", "zoom"])
+    #expect(h.since == t)
+}
+
 @Test func timeSplitsAtMidnight() {
     let parts = byDay(Span(app: "a", start: at(2026, 1, 1, 23, 59), end: at(2026, 1, 2, 0, 2)), cal)
     #expect(parts.map(\.period) == ["2026-01-01", "2026-01-02"], "split at midnight")

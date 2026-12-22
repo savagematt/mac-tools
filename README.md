@@ -26,7 +26,7 @@ unless an app is recording from them. **Keep Bluetooth mics off the default
 input** stops it happening; apps with their own mic setting can still choose
 the headphone mic.
 
-The page shows who used a mic and when the headphones were in call mode: a
+The page has a log of which app used a mic and when. It also shows a
 timeline of the last 24 hours, or time per app by day or month.
 
 ## Disk

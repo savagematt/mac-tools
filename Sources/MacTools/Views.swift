@@ -79,7 +79,7 @@ struct HeadphonesView: View {
             Toggle("Keep Bluetooth mics off the default input", isOn: $model.guardOn)
                 .toggleStyle(.switch).controlSize(.small)
             Divider()
-            HistoryView(history: model.history)
+            HistoryView(history: model.history, live: Set(model.listeners.map(\.app)))
         }
         .padding(20)
     }
