@@ -287,3 +287,43 @@ private func snapshot(_ day: String, _ dirs: [String: Int64]) -> Snapshot {
     let gone = replacing("a", in: files, with: [:])
     #expect(gone["a"] == nil && gone[""]?.count == bigFileLimit - 1)
 }
+
+@Test func marksToggleAndTrash() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let goes = dir.appendingPathComponent("goes").path
+    let stays = dir.appendingPathComponent("stays").path
+    try Data("a".utf8).write(to: URL(fileURLWithPath: goes))
+    try Data("b".utf8).write(to: URL(fileURLWithPath: stays))
+
+    var marks = Marks()
+    marks.toggle(goes, size: 1)
+    marks.toggle(stays, size: 3)
+    marks.toggle(dir.path, size: 2)
+    marks.toggle(dir.appendingPathComponent("missing").path, size: 4)
+    #expect(marks.list.map(\.size) == [4, 3, 2, 1])
+
+    let store = Store(dir: dir.appendingPathComponent("store"))
+    try store.saveMarks(marks)
+    #expect(store.loadMarks() == marks)
+
+    struct Refused: Error {}
+    var moved: [String] = []
+    let failures = marks.trash { url in
+        if url.path == stays { throw Refused() }
+        moved.append(url.path)
+    }
+    #expect(moved == [goes])
+    #expect(failures.count == 2)
+    #expect(Set(marks.files.keys) == [stays, dir.path])
+
+    marks.toggle(stays, size: 3)
+    #expect(!marks.contains(stays))
+}
+
+@Test func userPathDropsTheDataVolume() {
+    #expect(userPath("/System/Volumes/Data/Users/a", exists: { _ in true }) == "/Users/a")
+    #expect(userPath("/System/Volumes/Data/only", exists: { _ in false }) == "/System/Volumes/Data/only")
+    #expect(userPath("/tmp/a", exists: { _ in true }) == "/tmp/a")
+}

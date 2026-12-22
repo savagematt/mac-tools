@@ -93,6 +93,17 @@ public struct Store: Sendable {
         try JSONEncoder().encode(files).write(to: filesURL, options: .atomic)
     }
 
+    private var marksURL: URL { dir.appendingPathComponent("marks.json") }
+
+    public func loadMarks() -> Marks {
+        (try? JSONDecoder().decode(Marks.self, from: Data(contentsOf: marksURL))) ?? Marks()
+    }
+
+    public func saveMarks(_ marks: Marks) throws {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try JSONEncoder().encode(marks).write(to: marksURL, options: .atomic)
+    }
+
     public func remove(_ day: String) throws {
         try FileManager.default.removeItem(at: file(day))
     }

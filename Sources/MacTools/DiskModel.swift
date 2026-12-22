@@ -48,11 +48,15 @@ final class DiskModel: ObservableObject {
     /// The bytes we expect this scan to find, for the progress bar.
     @Published private(set) var expected: Int64 = 0
     @Published var error: String?
+    @Published private(set) var marks = Marks()
+    /// Why marked files couldn't be trashed.
+    @Published var trashFailures: [String] = []
 
     var latest: Snapshot? { snapshots.last }
 
     init(settings: Settings = .current()) {
         self.settings = settings
+        marks = settings.store.loadMarks()
         reload()
     }
 
@@ -83,6 +87,29 @@ final class DiskModel: ObservableObject {
     func fullPath(_ path: String) -> String {
         guard let latest else { return path }
         return path.isEmpty ? latest.root : latest.root + "/" + path
+    }
+
+    func toggleMark(_ path: String, size: Int64) {
+        marks.toggle(path, size: size)
+        saveMarks()
+    }
+
+    func unmark(_ path: String) {
+        marks.unmark(path)
+        saveMarks()
+    }
+
+    func trashMarked() {
+        trashFailures = marks.trash { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
+        saveMarks()
+    }
+
+    private func saveMarks() {
+        do {
+            try settings.store.saveMarks(marks)
+        } catch {
+            self.error = "\(error)"
+        }
     }
 
     /// The daily scan. Without Full Disk Access it would set off a string of

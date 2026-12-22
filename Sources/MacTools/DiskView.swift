@@ -28,6 +28,10 @@ struct DiskView: View {
                         BigFilesView(model: model)
                             .frame(minWidth: 260, idealWidth: 340, maxWidth: 560, maxHeight: .infinity)
                     }
+                    if !model.marks.isEmpty || !model.trashFailures.isEmpty {
+                        Divider()
+                        MarkedBar(model: model)
+                    }
                     Footer(model: model, latest: latest)
                 }
             } else {
@@ -367,7 +371,12 @@ struct BigFilesView: View {
         // Where it is, from the selected folder.
         let folder = parent(String(file.path.dropFirst(dir.isEmpty ? 0 : dir.count + 1)))
         let gone = !FileManager.default.fileExists(atPath: path)
+        let mark = userPath(path)
+        let marked = model.marks.contains(mark)
         return HStack(alignment: .firstTextBaseline) {
+            if marked {
+                Image(systemName: "trash.fill").foregroundStyle(Theme.grew).help("Marked for deletion")
+            }
             VStack(alignment: .leading, spacing: 1) {
                 Text(name).strikethrough(gone).lineLimit(1).truncationMode(.middle)
                 if !folder.isEmpty {
@@ -380,6 +389,9 @@ struct BigFilesView: View {
         .contentShape(Rectangle())
         .help(path)
         .contextMenu {
+            Button(marked ? "Unmark for deletion" : "Mark for deletion") { model.toggleMark(mark, size: file.size) }
+                .disabled(gone && !marked)
+            Divider()
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
                 .disabled(gone)
             Button("Copy path") {
@@ -387,6 +399,64 @@ struct BigFilesView: View {
                 NSPasteboard.general.setString(path, forType: .string)
             }
         }
+    }
+}
+
+/// What's marked for deletion, and the button that acts on it.
+struct MarkedBar: View {
+    @ObservedObject var model: DiskModel
+    @State private var reviewing = false
+    @State private var confirming = false
+
+    var body: some View {
+        let files = model.marks.list
+        let count = "\(files.count) \(files.count == 1 ? "file" : "files")"
+        let size = format(files.reduce(0) { $0 + $1.size })
+        VStack(alignment: .leading, spacing: 4) {
+            if !files.isEmpty {
+                HStack(spacing: 12) {
+                    Label("\(count) marked for deletion, \(size)", systemImage: "trash").monospacedDigit()
+                    Button("Review…") { reviewing = true }
+                        .popover(isPresented: $reviewing) { review(files) }
+                    Spacer()
+                    Button("Move to Trash…", role: .destructive) { confirming = true }
+                }
+            }
+            if let first = model.trashFailures.first {
+                HStack {
+                    Text("Couldn’t trash \(model.trashFailures.count): \(first)")
+                        .font(.caption).foregroundStyle(Theme.grew).lineLimit(2)
+                        .help(model.trashFailures.joined(separator: "\n"))
+                    Button("Dismiss") { model.trashFailures = [] }.buttonStyle(.link)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .confirmationDialog("Move \(count) (\(size)) to the Trash?", isPresented: $confirming) {
+            Button("Move to Trash", role: .destructive, action: model.trashMarked)
+        } message: {
+            Text("The space is freed when you empty the Trash.")
+        }
+    }
+
+    private func review(_ files: [BigFile]) -> some View {
+        List(files, id: \.path) { file in
+            HStack {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text((file.path as NSString).lastPathComponent).lineLimit(1).truncationMode(.middle)
+                    Text(parent(file.path)).font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.head)
+                }
+                Spacer(minLength: 8)
+                Text(format(file.size)).monospacedDigit()
+                Button { model.unmark(file.path) } label: { Image(systemName: "xmark.circle") }
+                    .buttonStyle(.borderless)
+                    .help("Unmark")
+            }
+            .help(file.path)
+        }
+        .frame(width: 440, height: 300)
     }
 }
 
