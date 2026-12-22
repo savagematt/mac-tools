@@ -83,8 +83,8 @@ when you want to use the headphone mic. Apps with their own mic setting
 Push a version tag:
 
 ```sh
-git tag v1.0.0 && git push origin v1.0.0
+git tag btmic-v1.0.0 && git push origin btmic-v1.0.0
 ```
 
-The [release workflow](.github/workflows/release.yml) builds a universal
+The [release workflow](../.github/workflows/btmic-release.yml) builds a universal
 (Apple silicon and Intel) app, zips it and publishes a GitHub release.
