@@ -57,11 +57,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private func refresh() {
         headphones.refresh()
         let h = headphones.headset
-        let symbol = h?.callMode == true ? "phone.fill" : "headphones"
-        let img = NSImage(systemSymbolName: symbol, accessibilityDescription: h?.mode ?? "No headphones")
-        img?.isTemplate = true
         guard let b = item.button else { return }
-        b.image = img
+        b.image = menuBarIcon(callMode: h?.callMode == true, description: h?.mode ?? "No headphones")
         b.imagePosition = .imageLeading
         b.title = headphones.listeners.isEmpty ? "" : " mic"
         b.toolTip = "MacTools: " + (h.map { "\($0.name): \($0.mode)" } ?? "no Bluetooth headphones")

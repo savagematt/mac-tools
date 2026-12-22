@@ -19,8 +19,8 @@ Bluetooth headphones drop into **call mode** (mono, low quality) when anything
 uses their mic, or when the headset is just the Mac's sound input, and often
 stay there.
 
-The menu bar icon is headphones in stereo and a phone in call mode, with "mic"
-beside it while an app is recording. **Force out of call mode** makes the
+The menu bar toolbox gains a phone beside it while the headphones are in call
+mode, and "mic" while an app is recording. **Force out of call mode** makes the
 built-in mic the default and, if that isn't enough, reconnects the headphones,
 unless an app is recording from them. **Keep Bluetooth mics off the default
 input** stops it happening; apps with their own mic setting can still choose
