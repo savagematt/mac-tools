@@ -1,0 +1,86 @@
+import DiskHistCore
+import Foundation
+
+struct Point: Identifiable {
+    var id: Date { date }
+    let date: Date
+    /// Nil when the directory was under the floor, or didn't exist.
+    let size: Int64?
+}
+
+enum Compare: String, CaseIterable, Identifiable {
+    case previous = "Previous", week = "1 week", month = "1 month", oldest = "Oldest"
+    var id: Self { self }
+    var daysBack: Int? {
+        switch self {
+        case .previous: nil
+        case .week: 7
+        case .month: 30
+        case .oldest: 100_000
+        }
+    }
+}
+
+@MainActor
+final class Model: ObservableObject {
+    let settings: Settings
+    @Published private(set) var snapshots: [Snapshot] = []
+    @Published var compare = Compare.week { didSet { rebuild() } }
+    @Published var minimum: Int64 = 10_000_000_000 { didSet { rebuild() } }
+    @Published var selection: String? = ""
+    @Published private(set) var root: Node?
+    @Published private(set) var old: Snapshot?
+    @Published private(set) var scanning = false
+    @Published var error: String?
+
+    var latest: Snapshot? { snapshots.last }
+
+    init(settings: Settings = .current()) {
+        self.settings = settings
+        reload()
+    }
+
+    func reload() {
+        let all = settings.store.days().compactMap { try? settings.store.load($0) }
+        snapshots = all.filter { $0.root == all.last?.root }
+        rebuild()
+    }
+
+    private func rebuild() {
+        guard let latest else {
+            root = nil
+            old = nil
+            return
+        }
+        let target = compare.daysBack.map { day($0, before: latest.taken) }
+        let d = baselineDay(snapshots.map(\.day), latest: latest.day, target: target)
+        old = snapshots.first { $0.day == d }
+        root = nodes(latest, min: minimum, since: old)
+    }
+
+    func history(of path: String) -> [Point] {
+        snapshots.map { Point(date: $0.taken, size: $0.dirs[path]) }
+    }
+
+    /// The path on disk, as Finder would know it.
+    func fullPath(_ path: String) -> String {
+        guard let latest else { return path }
+        return path.isEmpty ? latest.root : latest.root + "/" + path
+    }
+
+    func scanNow() {
+        guard !scanning else { return }
+        scanning = true
+        error = nil
+        let settings = settings
+        Task {
+            do {
+                _ = try await Task.detached(priority: .utility) { try settings.takeSnapshot() }.value
+            } catch {
+                self.error = "\(error)"
+            }
+            scanning = false
+            reload()
+        }
+    }
+}

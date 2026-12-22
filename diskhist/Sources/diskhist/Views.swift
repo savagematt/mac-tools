@@ -1,0 +1,263 @@
+import AppKit
+import Charts
+import DiskHistCore
+import SwiftUI
+
+private func signed(_ bytes: Int64) -> String { (bytes > 0 ? "+" : "") + format(bytes) }
+
+struct ContentView: View {
+    @ObservedObject var model: Model
+
+    var body: some View {
+        Group {
+            if let latest = model.latest, let root = model.root {
+                VStack(spacing: 0) {
+                    Header(model: model, latest: latest)
+                    Divider()
+                    HistoryChart(model: model)
+                        .frame(height: 170)
+                        .padding(16)
+                    Divider()
+                    DirectoryList(model: model, root: root)
+                    Footer(model: model, latest: latest)
+                }
+            } else {
+                VStack(spacing: 12) {
+                    Image(systemName: "internaldrive").font(.system(size: 40)).foregroundStyle(.secondary)
+                    Text("No snapshots yet").font(.title3)
+                    Text("The first scan can take a few minutes.").foregroundStyle(.secondary)
+                    ScanButton(model: model)
+                    if let error = model.error { Text(error).foregroundStyle(Theme.grew) }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(minWidth: 640, minHeight: 560)
+    }
+}
+
+struct ScanButton: View {
+    @ObservedObject var model: Model
+
+    var body: some View {
+        Button(action: model.scanNow) {
+            if model.scanning {
+                HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Scanning…") }
+            } else {
+                Label("Scan now", systemImage: "arrow.clockwise")
+            }
+        }
+        .disabled(model.scanning)
+    }
+}
+
+struct Stat: View {
+    let label: String
+    let value: String
+    var detail: String = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.system(size: 24, weight: .semibold))
+            Text(detail).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct Header: View {
+    @ObservedObject var model: Model
+    let latest: Snapshot
+
+    var body: some View {
+        let used = latest.volumeSize - latest.volumeFree
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 36) {
+                Stat(label: "Free", value: format(latest.volumeFree), detail: "of \(format(latest.volumeSize))")
+                if let old = model.old {
+                    let d = used - (old.volumeSize - old.volumeFree)
+                    Stat(label: "Used since \(old.day)", value: signed(d), detail: d > 0 ? "more in use" : "freed")
+                }
+                Stat(label: "Last scan", value: latest.taken.formatted(.dateTime.day().month()),
+                     detail: latest.taken.formatted(date: .omitted, time: .shortened))
+                Spacer()
+                ScanButton(model: model)
+            }
+            ProgressView(value: Double(used), total: Double(max(latest.volumeSize, 1)))
+                .tint(Theme.accent)
+                .help("\(format(used)) used")
+            HStack(spacing: 20) {
+                Picker("Compare with", selection: $model.compare) {
+                    ForEach(Compare.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+                Picker("Show over", selection: $model.minimum) {
+                    ForEach([1, 5, 10, 25, 50], id: \.self) { Text("\($0) GB").tag(Int64($0) * 1_000_000_000) }
+                }
+                .fixedSize()
+            }
+        }
+        .padding(16)
+    }
+}
+
+struct HistoryChart: View {
+    @ObservedObject var model: Model
+    @State private var hovered: Date?
+
+    var body: some View {
+        let path = model.selection ?? ""
+        let points = model.history(of: path).filter { $0.size != nil }
+        let shown = hovered.flatMap { h in
+            points.min { abs($0.date.timeIntervalSince(h)) < abs($1.date.timeIntervalSince(h)) }
+        }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(path.isEmpty ? "Everything scanned" : "/" + path).font(.headline).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                if let p = shown ?? points.last, let size = p.size {
+                    Text("\(format(size)) on \(p.date.formatted(.dateTime.day().month().year()))")
+                        .foregroundStyle(.secondary).monospacedDigit()
+                }
+            }
+            Chart {
+                ForEach(points) { p in
+                    AreaMark(x: .value("Day", p.date), y: .value("GB", Double(p.size!) / 1e9))
+                        .foregroundStyle(Theme.accent.opacity(0.1))
+                    LineMark(x: .value("Day", p.date), y: .value("GB", Double(p.size!) / 1e9))
+                        .foregroundStyle(Theme.accent)
+                        .lineStyle(StrokeStyle(lineWidth: 2))
+                    if points.count < 2 {
+                        PointMark(x: .value("Day", p.date), y: .value("GB", Double(p.size!) / 1e9))
+                            .foregroundStyle(Theme.accent).symbolSize(64)
+                    }
+                }
+                if let shown, let size = shown.size {
+                    RuleMark(x: .value("Day", shown.date)).foregroundStyle(.secondary.opacity(0.5))
+                    PointMark(x: .value("Day", shown.date), y: .value("GB", Double(size) / 1e9))
+                        .foregroundStyle(Theme.accent).symbolSize(64)
+                }
+            }
+            .chartYAxisLabel("GB")
+            .chartXSelection(value: $hovered)
+        }
+    }
+}
+
+struct DirectoryList: View {
+    @ObservedObject var model: Model
+    let root: Node
+    /// Directories opened or closed by hand; the rest open if they're big.
+    @State private var toggled: Set<String> = []
+
+    var body: some View {
+        List(selection: $model.selection) {
+            rows(root, depth: 0)
+        }
+        .listStyle(.inset)
+    }
+
+    private func rows(_ node: Node, depth: Int) -> AnyView {
+        let big = node.path.isEmpty || node.size > root.size / 4
+        let open = big != toggled.contains(node.path)
+        return AnyView(Group {
+            Row(model: model, node: node, depth: depth, whole: root.size, open: open) {
+                toggled.formSymmetricDifference([node.path])
+            }
+            .tag(node.path)
+            if open {
+                ForEach(node.children ?? []) { rows($0, depth: depth + 1) }
+            }
+        })
+    }
+}
+
+struct Row: View {
+    @ObservedObject var model: Model
+    let node: Node
+    let depth: Int
+    let whole: Int64
+    let open: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 4) {
+                Button(action: toggle) {
+                    Image(systemName: open ? "chevron.down" : "chevron.right")
+                        .font(.caption).frame(width: 14, height: 14).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .opacity(node.children == nil ? 0 : 1)
+                Image(systemName: "folder").foregroundStyle(.secondary)
+                Text(node.path.isEmpty && node.name == Settings.defaultRoot ? "All data" : node.name).lineLimit(1).truncationMode(.middle)
+            }
+            .padding(.leading, CGFloat(depth) * 16)
+            Spacer(minLength: 12)
+            change.frame(width: 110, alignment: .trailing)
+            GeometryReader { g in
+                UnevenRoundedRectangle(bottomTrailingRadius: 4, topTrailingRadius: 4)
+                    .fill(Theme.accent)
+                    .frame(width: max(2, g.size.width * CGFloat(node.size) / CGFloat(max(whole, 1))))
+            }
+            .frame(width: 120, height: 8)
+            Text(format(node.size)).monospacedDigit().frame(width: 76, alignment: .trailing)
+        }
+        .contextMenu {
+            Button("Show in Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: model.fullPath(node.path))])
+            }
+            Button("Copy path") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(model.fullPath(node.path), forType: .string)
+            }
+        }
+    }
+
+    @ViewBuilder private var change: some View {
+        if let old = model.old {
+            if let before = node.before {
+                let d = node.size - before
+                if abs(d) >= 50_000_000 {
+                    Label(signed(d), systemImage: d > 0 ? "arrow.up" : "arrow.down")
+                        .font(.callout).monospacedDigit()
+                        .foregroundStyle(d > 0 ? Theme.grew : Theme.shrank)
+                }
+            } else {
+                Text("was under \(format(old.floor))").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+struct Footer: View {
+    @ObservedObject var model: Model
+    let latest: Snapshot
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let error = model.error { Text(error).foregroundStyle(Theme.grew) }
+            if latest.unreadableCount > 0 {
+                HStack {
+                    Text("\(latest.unreadableCount) items couldn't be read, so sizes may be low.")
+                        .help(latest.unreadable.prefix(30).joined(separator: "\n"))
+                    Button("Full Disk Access…") {
+                        let url = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+                        NSWorkspace.shared.open(URL(string: url)!)
+                    }
+                    .buttonStyle(.link)
+                }
+            }
+            let unseen = latest.volumeSize - latest.volumeFree - latest.total
+            if latest.root == Settings.defaultRoot && unseen > 0 {
+                Text("\(format(unseen)) in use is outside the scan: macOS, swap, local Time Machine snapshots and unreadable files.")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
+}
