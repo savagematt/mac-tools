@@ -3,12 +3,13 @@ import DiskHistCore
 import SwiftUI
 
 enum Page: String, CaseIterable, Identifiable {
-    case headphones = "Headphones", disk = "Disk", moonlight = "Moonlight", settings = "Settings"
+    case headphones = "Headphones", disk = "Disk", cleanup = "Cleanup", moonlight = "Moonlight", settings = "Settings"
     var id: Self { self }
     var symbol: String {
         switch self {
         case .headphones: "headphones"
         case .disk: "internaldrive"
+        case .cleanup: "trash"
         case .moonlight: "gamecontroller"
         case .settings: "gearshape"
         }
@@ -48,6 +49,7 @@ struct PageView: View {
         switch page {
         case .headphones: HeadphonesView(model: headphones)
         case .disk: DiskView(model: disk)
+        case .cleanup: CleanupView(model: disk)
         case .moonlight: MoonlightView(model: moonlight)
         case .settings: SettingsView(headphones: headphones, disk: disk)
         }

@@ -24,8 +24,11 @@ public struct Marks: Codable, Sendable, Equatable {
 
     /// Trashes each marked file and unmarks the ones that went. A file that's
     /// already gone is just unmarked, and a directory now at a marked path is
-    /// left alone. Returns why any others are still marked.
-    public mutating func trash(using move: (URL) throws -> Void) -> [String] {
+    /// left alone. `move` returns where the file went. Returns what was trashed,
+    /// and why any others are still marked.
+    public mutating func trash(at date: Date = Date(),
+                               using move: (URL) throws -> URL?) -> (trashed: [Deletion], failures: [String]) {
+        var trashed: [Deletion] = []
         var failures: [String] = []
         for file in list {
             var isDirectory: ObjCBool = false
@@ -35,14 +38,15 @@ public struct Marks: Codable, Sendable, Equatable {
                 failures.append("\(file.path) is now a folder")
             } else {
                 do {
-                    try move(URL(fileURLWithPath: file.path))
+                    let went = try move(URL(fileURLWithPath: file.path))
+                    trashed.append(Deletion(date: date, path: file.path, size: file.size, trashPath: went?.path))
                     unmark(file.path)
                 } catch {
                     failures.append(error.localizedDescription)
                 }
             }
         }
-        return failures
+        return (trashed, failures)
     }
 }
 

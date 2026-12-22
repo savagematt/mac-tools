@@ -36,7 +36,8 @@ volume. The page shows free space, the tree of directories with what has
 changed, and the selected one's size over time. Right-click a folder to rescan
 just that one. Selecting a folder lists its 20 biggest files, as of the last
 scan. Right-click one of those to mark it for deletion; a bar then appears with
-the marked files and a button that moves them all to the Trash.
+the marked files and a button that moves them all to the Trash. The Cleanup tab
+keeps a log of everything moved there this way.
 
 Sizes are space allocated on disk. Hard links are counted once; APFS clones are
 counted each time. Cloud files that aren't downloaded count as nothing, and

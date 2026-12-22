@@ -51,12 +51,18 @@ final class DiskModel: ObservableObject {
     @Published private(set) var marks = Marks()
     /// Why marked files couldn't be trashed.
     @Published var trashFailures: [String] = []
+    @Published private(set) var deletions: [Deletion] = []
 
     var latest: Snapshot? { snapshots.last }
 
     init(settings: Settings = .current()) {
         self.settings = settings
         marks = settings.store.loadMarks()
+        do {
+            deletions = try settings.store.loadDeletions()
+        } catch {
+            self.error = "Couldn’t read the cleanup log: \(error)"
+        }
         reload()
     }
 
@@ -100,8 +106,19 @@ final class DiskModel: ObservableObject {
     }
 
     func trashMarked() {
-        trashFailures = marks.trash { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
+        let result = marks.trash { url in
+            var went: NSURL?
+            try FileManager.default.trashItem(at: url, resultingItemURL: &went)
+            return went as URL?
+        }
+        trashFailures = result.failures
         saveMarks()
+        guard !result.trashed.isEmpty else { return }
+        do {
+            deletions = try settings.store.addDeletions(result.trashed)
+        } catch {
+            self.error = "Couldn’t save the cleanup log: \(error)"
+        }
     }
 
     private func saveMarks() {
