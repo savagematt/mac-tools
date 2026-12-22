@@ -1,0 +1,59 @@
+#!/bin/zsh
+# bump-moonlight: recover Moonlight when it hangs on launch because macOS's
+# game controller service (gamecontrollerd) has a stuck virtual controller.
+#
+#   bump-moonlight            kill Moonlight, restart controller services, reopen Moonlight
+#   bump-moonlight --no-open  same, but don't reopen Moonlight
+
+set -u
+open_after=1
+[[ "${1:-}" == "--no-open" ]] && open_after=0
+
+moonlight_pids() { pgrep -x Moonlight; }
+
+echo "Tip: turn the Xbox controller off first for the best chance of a clean reset."
+
+pids=($(moonlight_pids))
+if (( ${#pids} )); then
+  echo "Killing Moonlight: ${pids[*]}"
+  kill -9 "${pids[@]}" 2>/dev/null
+else
+  echo "No Moonlight processes running."
+fi
+
+echo "Restarting game controller services (needs your password)..."
+sudo killall -9 gamecontrollerd gamecontrolleragentd 2>/dev/null
+
+# Wait up to 10s for Moonlight processes to actually exit.
+for i in {1..10}; do
+  (( ${#$(moonlight_pids)} )) || break
+  sleep 1
+done
+
+stuck=($(moonlight_pids))
+if (( ${#stuck} )); then
+  # A process killed while stuck in the kernel can linger; kill any that remain.
+  kill -9 "${stuck[@]}" 2>/dev/null
+  sleep 2
+  stuck=($(moonlight_pids))
+fi
+
+if (( ${#stuck} )); then
+  echo "Moonlight still stuck (PIDs: ${stuck[*]}):"
+  ps -o pid,stat,etime,command -p "${(j:,:)stuck}"
+  echo "Unplug/turn off controllers and run bump-moonlight again; if that fails, restart the Mac."
+  exit 1
+fi
+
+echo "Moonlight cleared; controller services: $(pgrep -x gamecontrollerd >/dev/null && echo running || echo 'not yet restarted (launchd starts it on demand)')."
+
+if (( open_after )); then
+  open -a Moonlight
+  sleep 5
+  state=$(ps -o stat= -p "$(moonlight_pids | head -1)" 2>/dev/null)
+  if [[ "$state" == U* ]]; then
+    echo "Moonlight reopened but is hanging again (state U). Turn the controller off and retry."
+    exit 1
+  fi
+  echo "Moonlight reopened OK."
+fi
