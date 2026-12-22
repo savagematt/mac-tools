@@ -260,3 +260,30 @@ private func snapshot(_ day: String, _ dirs: [String: Int64]) -> Snapshot {
     #expect(throws: ScanError.self) { try settings.rescan("locked") }
     #expect(try settings.store.load(before.day).dirs == before.dirs)
 }
+
+@Test func scanListsTheBiggestFilesUnderEachDirectory() throws {
+    let root = try tempDir()
+    defer { try? FileManager.default.removeItem(at: root) }
+    // 25 files, each a block bigger than the last, split between two folders.
+    for i in 1...25 {
+        try write(root.appendingPathComponent("\(i % 2 == 0 ? "even" : "odd/deep")/f\(i)"), bytes: i * 16_384)
+    }
+    let r = try scan(root: root.path, floor: 0)
+    #expect(r.files[""]!.map { ($0.path as NSString).lastPathComponent } == (6...25).reversed().map { "f\($0)" })
+    #expect(r.files["even"]!.count == 12)
+    #expect(r.files["odd"]!.first?.path == "odd/deep/f25")
+}
+
+@Test func rescanningAFolderUpdatesTheFileListsAboveIt() {
+    let full = (1...bigFileLimit).map { BigFile(path: $0 == 1 ? "a/old" : "b/\($0)", size: Int64(1000 - $0)) }
+    let files: BigFiles = ["": full, "a": [BigFile(path: "a/old", size: 999)], "b": []]
+    let new = replacing("a", in: files, with: ["": [BigFile(path: "huge", size: 5000), BigFile(path: "small", size: 5)]])
+    #expect(new["a"]?.map(\.path) == ["a/huge", "a/small"])
+    #expect(new[""]?.first?.path == "a/huge")
+    // "small" can't be ranked against files that were never listed.
+    #expect(new[""]?.contains { $0.path == "a/small" || $0.path == "a/old" } == false)
+    #expect(new[""]?.count == bigFileLimit)
+
+    let gone = replacing("a", in: files, with: [:])
+    #expect(gone["a"] == nil && gone[""]?.count == bigFileLimit - 1)
+}

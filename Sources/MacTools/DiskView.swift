@@ -22,7 +22,12 @@ struct DiskView: View {
                         .frame(height: 170)
                         .padding(16)
                     Divider()
-                    DirectoryList(model: model, root: root)
+                    HSplitView {
+                        DirectoryList(model: model, root: root)
+                            .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
+                        BigFilesView(model: model)
+                            .frame(minWidth: 260, idealWidth: 340, maxWidth: 560, maxHeight: .infinity)
+                    }
                     Footer(model: model, latest: latest)
                 }
             } else {
@@ -322,6 +327,64 @@ struct Row: View {
                 }
             } else {
                 Text("was under \(format(old.floor))").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// The biggest files under the selected folder.
+struct BigFilesView: View {
+    @ObservedObject var model: DiskModel
+    @State private var picked: String?
+
+    var body: some View {
+        let dir = model.selection ?? ""
+        VStack(alignment: .leading, spacing: 0) {
+            Text(dir.isEmpty ? "Biggest files" : "Biggest files in \((dir as NSString).lastPathComponent)")
+                .font(.headline).lineLimit(1).truncationMode(.middle)
+                .padding(12)
+            if let files = model.files[dir], !files.isEmpty {
+                List(files, id: \.path, selection: $picked) { row($0, in: dir) }
+                    .listStyle(.inset)
+            } else {
+                VStack(spacing: 10) {
+                    Text(model.files[dir] == nil ? "The files here haven’t been listed yet." : "No files here take up space.")
+                        .multilineTextAlignment(.center).foregroundStyle(.secondary)
+                    if model.files[dir] == nil {
+                        Button(dir.isEmpty ? "Scan now" : "Rescan this folder") { model.rescan(dir) }
+                            .disabled(model.scanning)
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+
+    private func row(_ file: BigFile, in dir: String) -> some View {
+        let path = model.fullPath(file.path)
+        let name = (file.path as NSString).lastPathComponent
+        // Where it is, from the selected folder.
+        let folder = parent(String(file.path.dropFirst(dir.isEmpty ? 0 : dir.count + 1)))
+        let gone = !FileManager.default.fileExists(atPath: path)
+        return HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name).strikethrough(gone).lineLimit(1).truncationMode(.middle)
+                if !folder.isEmpty {
+                    Text(folder).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                }
+            }
+            Spacer(minLength: 8)
+            Text(gone ? "gone" : format(file.size)).monospacedDigit().foregroundStyle(gone ? .secondary : .primary)
+        }
+        .contentShape(Rectangle())
+        .help(path)
+        .contextMenu {
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+                .disabled(gone)
+            Button("Copy path") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(path, forType: .string)
             }
         }
     }

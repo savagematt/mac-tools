@@ -81,6 +81,18 @@ public struct Store: Sendable {
             .map { String($0.dropLast(5)) }.sorted()
     }
 
+    private var filesURL: URL { dir.appendingPathComponent("files.json") }
+
+    /// Only the latest lists are kept: they're bulky, and only say what's there now.
+    public func loadFiles() -> BigFiles {
+        (try? JSONDecoder().decode(BigFiles.self, from: Data(contentsOf: filesURL))) ?? [:]
+    }
+
+    public func saveFiles(_ files: BigFiles) throws {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try JSONEncoder().encode(files).write(to: filesURL, options: .atomic)
+    }
+
     public func remove(_ day: String) throws {
         try FileManager.default.removeItem(at: file(day))
     }

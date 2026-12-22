@@ -71,7 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             let w = NSWindow(contentViewController: NSHostingController(rootView: root))
             w.title = "MacTools"
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-            w.setContentSize(NSSize(width: 980, height: 740))
+            w.setContentSize(NSSize(width: 1280, height: 780))
             w.isReleasedWhenClosed = false
             w.delegate = self
             w.center()

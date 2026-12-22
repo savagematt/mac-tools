@@ -34,7 +34,7 @@ struct RootView: View {
         } detail: {
             PageView(page: navigation.page, headphones: headphones, disk: disk, moonlight: moonlight)
         }
-        .frame(minWidth: 860, minHeight: 620)
+        .frame(minWidth: 940, minHeight: 620)
     }
 }
 

@@ -5,6 +5,8 @@ public struct ScanResult {
     /// Directories of at least `floor` bytes, by path relative to the root ("" is the root).
     public var dirs: [String: Int64] = [:]
     public var total: Int64 = 0
+    /// The biggest files under each directory in `dirs`.
+    public var files: BigFiles = [:]
     /// Relative paths of directories and files that couldn't be read.
     public var unreadable: [String] = []
 }
@@ -46,6 +48,7 @@ public func scan(root: String, floor: Int64,
     var result = ScanResult()
     var sizes: [Int64] = []  // running totals of the directories being walked
     var linked = Set<UInt64>()
+    var biggest: [[BigFile]] = []  // alongside `sizes`
     var done = ScanProgress()
     var reported = DispatchTime.now()
     let prefix = root.hasSuffix("/") ? root.utf8.count : root.utf8.count + 1
@@ -60,8 +63,22 @@ public func scan(root: String, floor: Int64,
     }
     func close(_ e: UnsafeMutablePointer<FTSENT>) {
         let size = sizes.removeLast()
-        if size >= floor || sizes.isEmpty { result.dirs[relative(e)] = size }
-        if sizes.isEmpty { result.total = size } else { sizes[sizes.count - 1] += size }
+        let top = biggest.removeLast()
+        if size >= floor || sizes.isEmpty {
+            let path = relative(e)
+            result.dirs[path] = size
+            result.files[path] = top
+        }
+        if sizes.isEmpty {
+            result.total = size
+        } else {
+            sizes[sizes.count - 1] += size
+            for file in top {
+                // Biggest first, so once one doesn't make it none of the rest will.
+                guard qualifies(file.size, biggest[biggest.count - 1]) else { break }
+                insert(file, into: &biggest[biggest.count - 1])
+            }
+        }
     }
 
     while let e = fts_read(fts) {
@@ -77,6 +94,7 @@ public func scan(root: String, floor: Int64,
         case FTS_D:
             let size = allocated(e)
             sizes.append(size)
+            biggest.append([])
             done.bytes += size
         case FTS_DP:
             close(e)
@@ -91,6 +109,9 @@ public func scan(root: String, floor: Int64,
             let size = allocated(e)
             sizes[sizes.count - 1] += size
             done.bytes += size
+            if qualifies(size, biggest[biggest.count - 1]) {
+                insert(BigFile(path: relative(e), size: size), into: &biggest[biggest.count - 1])
+            }
         }
     }
     return result

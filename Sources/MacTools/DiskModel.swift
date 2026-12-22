@@ -37,6 +37,7 @@ final class DiskModel: ObservableObject {
     @Published var compare = Compare.week { didSet { rebuild() } }
     @Published var minimum: Int64 = 1_000_000_000 { didSet { rebuild() } }
     @Published var selection: String? = ""
+    @Published private(set) var files: BigFiles = [:]
     @Published private(set) var root: Node?
     @Published private(set) var old: Snapshot?
     @Published private(set) var scanning = false
@@ -58,6 +59,7 @@ final class DiskModel: ObservableObject {
     func reload() {
         let all = settings.store.days().compactMap { try? settings.store.load($0) }
         snapshots = all.filter { $0.root == all.last?.root }
+        files = settings.store.loadFiles()
         rebuild()
     }
 

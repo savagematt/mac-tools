@@ -50,6 +50,7 @@ public struct Settings: Sendable {
             throw ScanError(description: "Couldn't read \(full): \(String(cString: strerror(errno)))")
         }
         s = s.replacing(path, with: result)
+        try store.saveFiles(DiskHistCore.replacing(path, in: store.loadFiles(), with: result?.files ?? [:]))
 
         let now = Date(), today = day(of: now)
         if s.day != today {
@@ -79,6 +80,7 @@ public struct Settings: Sendable {
                          dirs: r.dirs)
         s.seconds = Date().timeIntervalSince(start)
         try store.save(s)
+        try store.saveFiles(r.files)
         for old in expired(days: store.days(), today: s.day) { try store.remove(old) }
         return s
     }
