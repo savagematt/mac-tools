@@ -1,0 +1,36 @@
+#!/bin/sh
+# Double-click this in Finder to build MacTools, install it in ~/Applications
+# and open it. It takes over from the separate btmic app and its guard, and
+# from diskhist, removing them.
+set -e
+cd "$(dirname "$0")"
+./build.sh
+
+# Stop whatever is running, only once the new app has built.
+pkill -x MacTools 2>/dev/null || true
+pkill -x btmic 2>/dev/null || true
+pkill -x diskhist 2>/dev/null || true
+
+domain="gui/$(id -u)"
+agents="$HOME/Library/LaunchAgents"
+if [ -f "$agents/local.btmic-guard.plist" ]; then
+  # Carry over whether the guard was on.
+  if launchctl print "$domain/local.btmic-guard" >/dev/null 2>&1; then
+    launchctl bootout "$domain/local.btmic-guard"
+    defaults write local.mactools keepBluetoothMicsOff -bool true
+  fi
+  rm -f "$agents/local.btmic-guard.plist" "$HOME/.local/bin/btmic-guard"
+  echo "Moved the btmic guard into MacTools"
+fi
+if [ -f "$agents/local.diskhist.plist" ]; then
+  launchctl bootout "$domain/local.diskhist" 2>/dev/null || true
+  rm -f "$agents/local.diskhist.plist"
+fi
+rm -rf "$HOME/Applications/btmic.app" "$HOME/Applications/diskhist.app"
+rm -f "$HOME/.local/bin/diskhist"
+
+mkdir -p "$HOME/Applications"
+rm -rf "$HOME/Applications/MacTools.app"
+cp -R build/MacTools.app "$HOME/Applications/"
+open "$HOME/Applications/MacTools.app"
+echo "Installed ~/Applications/MacTools.app"

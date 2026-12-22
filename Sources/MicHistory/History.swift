@@ -4,32 +4,48 @@
 import Foundation
 
 /// An app recording without a break. The app "" stands for call mode.
-struct Span: Codable, Equatable {
-    var app: String
-    var start: Date
-    var end: Date
-    var mics: [String] = []
-    var headset = false
+public struct Span: Codable, Equatable, Sendable {
+    public var app: String
+    public var start: Date
+    public var end: Date
+    public var mics: [String] = []
+    public var headset = false
+
+    public init(app: String, start: Date, end: Date, mics: [String] = [], headset: Bool = false) {
+        self.app = app
+        self.start = start
+        self.end = end
+        self.mics = mics
+        self.headset = headset
+    }
 }
 
 /// An app's time in one day ("yyyy-MM-dd") or month ("yyyy-MM").
-struct Total: Codable, Equatable {
-    var period: String
-    var app: String
-    var seconds: Double = 0
-    var headsetSeconds: Double = 0
-    var sessions = 0
+public struct Total: Codable, Equatable, Sendable {
+    public var period: String
+    public var app: String
+    public var seconds: Double = 0
+    public var headsetSeconds: Double = 0
+    public var sessions = 0
+
+    public init(period: String, app: String, seconds: Double = 0, headsetSeconds: Double = 0, sessions: Int = 0) {
+        self.period = period
+        self.app = app
+        self.seconds = seconds
+        self.headsetSeconds = headsetSeconds
+        self.sessions = sessions
+    }
 }
 
-let callModeKey = ""
+public let callModeKey = ""
 
-func dayKey(_ date: Date, _ calendar: Calendar = .current) -> String {
+public func dayKey(_ date: Date, _ calendar: Calendar = .current) -> String {
     let c = calendar.dateComponents([.year, .month, .day], from: date)
     return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
 }
 
 /// A span's time, divided at midnights. Its session counts on the first day.
-func byDay(_ s: Span, _ calendar: Calendar = .current) -> [Total] {
+public func byDay(_ s: Span, _ calendar: Calendar = .current) -> [Total] {
     var out: [Total] = [], from = s.start
     repeat {
         let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: from))!
@@ -42,7 +58,7 @@ func byDay(_ s: Span, _ calendar: Calendar = .current) -> [Total] {
 }
 
 /// Adds together the totals for the same period and app.
-func combined(_ totals: [Total]) -> [Total] {
+public func combined(_ totals: [Total]) -> [Total] {
     var byKey: [String: Total] = [:]
     for t in totals {
         let key = t.period + "\n" + t.app
@@ -55,12 +71,12 @@ func combined(_ totals: [Total]) -> [Total] {
     return byKey.values.sorted { ($0.period, $0.app) < ($1.period, $1.app) }
 }
 
-struct History: Codable {
-    var spans: [Span] = []
-    var days: [Total] = []
-    var months: [Total] = []
+public struct History: Codable, Sendable {
+    public var spans: [Span] = []
+    public var days: [Total] = []
+    public var months: [Total] = []
     /// Every app seen, in the order first seen, so each keeps its colour.
-    var apps: [String] = []
+    public var apps: [String] = []
 
     /// The start of each span still going, and when we last looked.
     private var open: [String: Date] = [:]
@@ -68,11 +84,13 @@ struct History: Codable {
 
     enum CodingKeys: String, CodingKey { case spans, days, months, apps }
 
+    public init() {}
+
     /// Notes what is recording now; call it every `interval` seconds. After a
     /// longer break (sleep, say) everything starts afresh. Returns whether
     /// anything started or stopped.
     @discardableResult
-    mutating func record(_ active: [Span], at now: Date, interval: TimeInterval = 2) -> Bool {
+    public mutating func record(_ active: [Span], at now: Date, interval: TimeInterval = 2) -> Bool {
         if let last = lastSeen, now.timeIntervalSince(last) > 30 || now < last { open = [:] }
         lastSeen = now
         let before = Set(open.keys)
@@ -94,7 +112,7 @@ struct History: Codable {
         return before != Set(still.keys)
     }
 
-    mutating func compact(now: Date, calendar: Calendar = .current) {
+    public mutating func compact(now: Date, calendar: Calendar = .current) {
         let detail = calendar.date(byAdding: .day, value: -30, to: now)!
         let old = spans.filter { $0.end < detail }
         if !old.isEmpty {
@@ -114,12 +132,12 @@ struct History: Codable {
     }
 
     /// Totals per day since `first` (a day), from sessions and daily totals.
-    func daily(since first: String, calendar: Calendar = .current) -> [Total] {
+    public func daily(since first: String, calendar: Calendar = .current) -> [Total] {
         combined((days + spans.flatMap { byDay($0, calendar) }).filter { $0.period >= first })
     }
 
     /// Totals per month since `first` (a month), from everything.
-    func monthly(since first: String = "", calendar: Calendar = .current) -> [Total] {
+    public func monthly(since first: String = "", calendar: Calendar = .current) -> [Total] {
         let recent = (days + spans.flatMap { byDay($0, calendar) }).map { t in
             var m = t
             m.period = String(t.period.prefix(7))
@@ -130,13 +148,15 @@ struct History: Codable {
 }
 
 /// History saved as JSON. A file that can't be read is set aside, not overwritten.
-struct HistoryFile {
-    let url: URL
+public struct HistoryFile: Sendable {
+    public let url: URL
 
-    static let standard = HistoryFile(url: FileManager.default.homeDirectoryForCurrentUser
+    public init(url: URL) { self.url = url }
+
+    public static let standard = HistoryFile(url: FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/btmic/history.json"))
 
-    func load() -> History {
+    public func load() -> History {
         guard let data = try? Data(contentsOf: url) else { return History() }
         if let h = try? JSONDecoder().decode(History.self, from: data) { return h }
         let aside = url.appendingPathExtension("unreadable-\(Int(Date().timeIntervalSince1970))")
@@ -144,12 +164,12 @@ struct HistoryFile {
         return History()
     }
 
-    func save(_ h: History) {
+    public func save(_ h: History) {
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONEncoder().encode(h).write(to: url, options: .atomic)
         } catch {
-            NSLog("btmic: couldn't save history: \(error)")
+            NSLog("MacTools: couldn't save history: \(error)")
         }
     }
 }

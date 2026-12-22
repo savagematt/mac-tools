@@ -1,5 +1,14 @@
+import AppKit
 import DiskHistCore
-import Foundation
+
+/// Only an app with Full Disk Access can open this, and trying doesn't prompt.
+func hasFullDiskAccess() -> Bool {
+    FileHandle(forReadingAtPath: "/Library/Application Support/com.apple.TCC/TCC.db") != nil
+}
+
+func openFullDiskAccess() {
+    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
+}
 
 struct Point: Identifiable {
     var id: Date { date }
@@ -22,11 +31,11 @@ enum Compare: String, CaseIterable, Identifiable {
 }
 
 @MainActor
-final class Model: ObservableObject {
+final class DiskModel: ObservableObject {
     let settings: Settings
     @Published private(set) var snapshots: [Snapshot] = []
     @Published var compare = Compare.week { didSet { rebuild() } }
-    @Published var minimum: Int64 = 10_000_000_000 { didSet { rebuild() } }
+    @Published var minimum: Int64 = 1_000_000_000 { didSet { rebuild() } }
     @Published var selection: String? = ""
     @Published private(set) var root: Node?
     @Published private(set) var old: Snapshot?
@@ -66,6 +75,14 @@ final class Model: ObservableObject {
     func fullPath(_ path: String) -> String {
         guard let latest else { return path }
         return path.isEmpty ? latest.root : latest.root + "/" + path
+    }
+
+    /// The daily scan. Without Full Disk Access it would set off a string of
+    /// permission prompts, so it waits for that.
+    func scanIfDue() {
+        guard UserDefaults.standard.object(forKey: "dailyScans") as? Bool ?? true,
+              !settings.store.days().contains(day(of: Date())), hasFullDiskAccess() else { return }
+        scanNow()
     }
 
     func scanNow() {

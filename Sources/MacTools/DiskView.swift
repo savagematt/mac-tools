@@ -5,8 +5,8 @@ import SwiftUI
 
 private func signed(_ bytes: Int64) -> String { (bytes > 0 ? "+" : "") + format(bytes) }
 
-struct ContentView: View {
-    @ObservedObject var model: Model
+struct DiskView: View {
+    @ObservedObject var model: DiskModel
 
     var body: some View {
         Group {
@@ -26,18 +26,22 @@ struct ContentView: View {
                     Image(systemName: "internaldrive").font(.system(size: 40)).foregroundStyle(.secondary)
                     Text("No snapshots yet").font(.title3)
                     Text("The first scan can take a few minutes.").foregroundStyle(.secondary)
+                    if !hasFullDiskAccess() {
+                        Text("Give MacTools Full Disk Access first, or macOS will ask about folders one by one\nand sizes will come out low. Daily scans start once it has it.")
+                            .multilineTextAlignment(.center).foregroundStyle(.secondary)
+                        Button("Full Disk Access…", action: openFullDiskAccess)
+                    }
                     ScanButton(model: model)
                     if let error = model.error { Text(error).foregroundStyle(Theme.grew) }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(minWidth: 640, minHeight: 560)
     }
 }
 
 struct ScanButton: View {
-    @ObservedObject var model: Model
+    @ObservedObject var model: DiskModel
 
     var body: some View {
         Button(action: model.scanNow) {
@@ -66,7 +70,7 @@ struct Stat: View {
 }
 
 struct Header: View {
-    @ObservedObject var model: Model
+    @ObservedObject var model: DiskModel
     let latest: Snapshot
 
     var body: some View {
@@ -103,7 +107,7 @@ struct Header: View {
 }
 
 struct HistoryChart: View {
-    @ObservedObject var model: Model
+    @ObservedObject var model: DiskModel
     @State private var hovered: Date?
 
     var body: some View {
@@ -146,7 +150,7 @@ struct HistoryChart: View {
 }
 
 struct DirectoryList: View {
-    @ObservedObject var model: Model
+    @ObservedObject var model: DiskModel
     let root: Node
     /// Directories opened or closed by hand; the rest open if they're big.
     @State private var toggled: Set<String> = []
@@ -174,7 +178,7 @@ struct DirectoryList: View {
 }
 
 struct Row: View {
-    @ObservedObject var model: Model
+    @ObservedObject var model: DiskModel
     let node: Node
     let depth: Int
     let whole: Int64
@@ -232,7 +236,7 @@ struct Row: View {
 }
 
 struct Footer: View {
-    @ObservedObject var model: Model
+    @ObservedObject var model: DiskModel
     let latest: Snapshot
 
     var body: some View {
@@ -242,11 +246,7 @@ struct Footer: View {
                 HStack {
                     Text("\(latest.unreadableCount) items couldn't be read, so sizes may be low.")
                         .help(latest.unreadable.prefix(30).joined(separator: "\n"))
-                    Button("Full Disk Access…") {
-                        let url = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
-                        NSWorkspace.shared.open(URL(string: url)!)
-                    }
-                    .buttonStyle(.link)
+                    Button("Full Disk Access…", action: openFullDiskAccess).buttonStyle(.link)
                 }
             }
             let unseen = latest.volumeSize - latest.volumeFree - latest.total

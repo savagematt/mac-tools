@@ -1,9 +1,66 @@
-# mac-tools
+# MacTools
 
-A personal toolkit for macOS. Each tool lives in its own directory.
+A personal toolkit for macOS: one app, in the menu bar, with a window.
 
-| Tool | What it does |
-|------|--------------|
-| [btmic](btmic) | Menu bar app for Bluetooth headphones stuck in call mode |
-| [bump-moonlight](bump-moonlight) | Recovers Moonlight when it hangs on launch |
-| [diskhist](diskhist) | Daily snapshots of where the disk space goes |
+## Install
+
+Double-click **Install.command** (needs Xcode). It builds the app, puts it in
+`~/Applications` and opens it. It starts at login from then on.
+
+Then, in the app:
+
+- **Settings → Full Disk Access.** Disk scans wait for this. The app is signed
+  ad hoc, so you have to grant it again after each reinstall.
+- macOS asks for Bluetooth permission the first time it reconnects headphones.
+
+## Headphones
+
+Bluetooth headphones drop into **call mode** (mono, low quality) when anything
+uses their mic, or when the headset is just the Mac's sound input, and often
+stay there.
+
+The menu bar icon is headphones in stereo and a phone in call mode, with "mic"
+beside it while an app is recording. **Force out of call mode** makes the
+built-in mic the default and, if that isn't enough, reconnects the headphones,
+unless an app is recording from them. **Keep Bluetooth mics off the default
+input** stops it happening; apps with their own mic setting can still choose
+the headphone mic.
+
+The page shows who used a mic and when the headphones were in call mode: a
+timeline of the last 24 hours, or time per app by day or month.
+
+## Disk
+
+Once a day the app records the size of every directory over 1 GB on the Data
+volume. The page shows free space, the tree of directories with what has
+changed, and the selected one's size over time.
+
+Sizes are space allocated on disk. Hard links are counted once; APFS clones are
+counted each time. Cloud files that aren't downloaded count as nothing, and
+stay that way. Other volumes are not scanned.
+
+## Moonlight
+
+For when Moonlight hangs on launch because macOS's game controller service has
+a stuck virtual controller: quits it, restarts the controller services (asking
+for your password) and reopens it.
+
+## What is kept
+
+Everything stays on this Mac, in `~/Library/Application Support`, and gets
+sparser with age.
+
+| | 30 days | up to a year | after that |
+|---|---|---|---|
+| Mic history (`btmic/history.json`) | every session | daily totals | monthly totals |
+| Disk snapshots (`diskhist/`) | daily | weekly | monthly |
+
+## Development
+
+```sh
+swift test
+./build.sh       # build/MacTools.app
+```
+
+The same program answers `status` and `disk show|scan|history|list` in a
+terminal. Pushing a `v*` tag publishes a release.

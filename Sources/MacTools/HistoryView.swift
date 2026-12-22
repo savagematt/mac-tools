@@ -1,25 +1,17 @@
-// The window showing mic history: a timeline of the last day, or time per app
+// Mic history: a timeline of the last day, or time per app
 // by day or month.
 import Charts
-import Cocoa
+import MicHistory
 import SwiftUI
-
-private func adaptive(_ light: Int, _ dark: Int) -> Color {
-    Color(nsColor: NSColor(name: nil) { appearance in
-        let hex = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
-        return NSColor(srgbRed: CGFloat(hex >> 16 & 0xff) / 255, green: CGFloat(hex >> 8 & 0xff) / 255,
-                       blue: CGFloat(hex & 0xff) / 255, alpha: 1)
-    })
-}
 
 /// Colour-blind safe in this order. Apps past the seventh share grey.
 private let appColors = [
-    adaptive(0x257de0, 0x338ced), adaptive(0xf47230, 0xe76624), adaptive(0x00b894, 0x00a888),
-    adaptive(0xf2a600, 0xd28e05), adaptive(0xee7fac, 0xe24d8b), adaptive(0x008a17, 0x0aac23),
-    adaptive(0x6a4ce2, 0x9887ef),
+    Theme.adaptive(0x257de0, 0x338ced), Theme.adaptive(0xf47230, 0xe76624), Theme.adaptive(0x00b894, 0x00a888),
+    Theme.adaptive(0xf2a600, 0xd28e05), Theme.adaptive(0xee7fac, 0xe24d8b), Theme.adaptive(0x008a17, 0x0aac23),
+    Theme.adaptive(0x6a4ce2, 0x9887ef),
 ]
-private let otherColor = adaptive(0x8a8a8a, 0x8a8a8a)
-private let callColor = adaptive(0xdc3c3d, 0xeb6263)
+private let otherColor = Theme.adaptive(0x8a8a8a, 0x8a8a8a)
+private let callColor = Theme.adaptive(0xdc3c3d, 0xeb6263)
 
 func duration(_ seconds: Double) -> String {
     let s = Int(seconds.rounded())
@@ -33,12 +25,8 @@ enum HistoryRange: String, CaseIterable, Identifiable {
     var id: Self { self }
 }
 
-final class HistoryModel: ObservableObject {
-    @Published var history = History()
-}
-
 struct HistoryView: View {
-    @ObservedObject var model: HistoryModel
+    let history: History
     @State var range = HistoryRange.week
 
     var body: some View {
@@ -51,30 +39,17 @@ struct HistoryView: View {
             .fixedSize()
 
             if range == .day {
-                DayView(history: model.history)
+                DayView(history: history)
             } else {
-                PeriodView(history: model.history, range: range)
+                PeriodView(history: history, range: range)
             }
         }
-        .padding(20)
-        .frame(minWidth: 620, maxWidth: .infinity, minHeight: 480, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     static func color(_ app: String, _ history: History) -> Color {
         guard let i = history.apps.firstIndex(of: app), i < appColors.count else { return otherColor }
         return appColors[i]
-    }
-}
-
-private struct Stat: View {
-    let label: String
-    let value: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.system(size: 22, weight: .semibold))
-        }
     }
 }
 
@@ -85,7 +60,7 @@ private struct Swatch: View {
 
 private struct Empty: View {
     var body: some View {
-        Text("Nothing recorded in this time.\nHistory is collected while btmic is running.")
+        Text("Nothing recorded in this time.\nHistory is collected while MacTools is running.")
             .multilineTextAlignment(.center)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)

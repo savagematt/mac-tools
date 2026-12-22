@@ -1,14 +1,8 @@
-// btmic: a menu bar app that shows whether Bluetooth headphones are in
-// stereo or call mode, which apps are listening to a mic, and can force the
-// headphones out of call mode.
-//
-// It also keeps a history of mic use (History.swift, HistoryWindow.swift).
-//
-// `btmic --status` prints the same information in a terminal.
-import Cocoa
+// What Core Audio knows about the headphones and who is recording, and the fix
+// for headphones stuck in call mode.
 import CoreAudio
+import Foundation
 import IOBluetooth
-import SwiftUI
 
 // MARK: - Core Audio
 
@@ -134,31 +128,6 @@ func micListeners() -> [Listener] {
     return order.compactMap { byApp[$0] }
 }
 
-// MARK: - The guard helper (local.btmic-guard), if installed
-
-let guardLabel = "local.btmic-guard"
-let guardPlist = NSHomeDirectory() + "/Library/LaunchAgents/\(guardLabel).plist"
-var guardInstalled: Bool { FileManager.default.fileExists(atPath: guardPlist) }
-
-@discardableResult
-func launchctl(_ args: [String]) -> Int32 {
-    let p = Process()
-    p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-    p.arguments = args
-    p.standardOutput = FileHandle.nullDevice
-    p.standardError = FileHandle.nullDevice
-    guard (try? p.run()) != nil else { return -1 }
-    p.waitUntilExit()
-    return p.terminationStatus
-}
-
-func guardRunning() -> Bool { launchctl(["print", "gui/\(getuid())/\(guardLabel)"]) == 0 }
-
-func setGuard(_ on: Bool) {
-    if on { launchctl(["bootstrap", "gui/\(getuid())", guardPlist]) }
-    else { launchctl(["bootout", "gui/\(getuid())/\(guardLabel)"]) }
-}
-
 // MARK: - Fixing call mode
 
 func after(_ s: Double, _ f: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: f) }
@@ -209,142 +178,4 @@ func printStatus() {
     let l = micListeners()
     print("Listening to a mic: " + (l.isEmpty ? "nothing" : ""))
     for x in l { print("  \(x.app): \(x.mics.isEmpty ? "unknown mic" : x.mics.joined(separator: ", "))\(x.bluetooth ? "  <- headphone mic" : "")") }
-    if guardInstalled { print("Guard: " + (guardRunning() ? "on" : "off")) }
 }
-
-// MARK: - Menu bar
-
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    let menu = NSMenu()
-    var message: String?
-    var timer: Timer?
-    let historyFile = HistoryFile.standard
-    let historyModel = HistoryModel()
-    var history = History()
-    var saved = Date.distantPast
-    var historyWindow: NSWindow?
-
-    func applicationDidFinishLaunching(_ n: Notification) {
-        menu.delegate = self
-        item.menu = menu
-        history = historyFile.load()
-        refresh()
-        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
-        timer?.tolerance = 0.5
-        // Keep recording while a menu is open.
-        if let timer { RunLoop.main.add(timer, forMode: .common) }
-    }
-
-    func applicationWillTerminate(_ n: Notification) { historyFile.save(history) }
-
-    /// Adds what's happening now to the history, saving when something starts
-    /// or stops and otherwise once a minute.
-    func note(_ listeners: [Listener], callMode: Bool) {
-        let now = Date()
-        var active = listeners.map { Span(app: $0.app, start: now, end: now, mics: $0.mics, headset: $0.bluetooth) }
-        if callMode { active.append(Span(app: callModeKey, start: now, end: now)) }
-        let changed = history.record(active, at: now)
-        if changed || now.timeIntervalSince(saved) >= 60 {
-            history.compact(now: now)
-            historyFile.save(history)
-            saved = now
-        }
-        if historyWindow?.isVisible == true { historyModel.history = history }
-    }
-
-    func refresh() {
-        let h = headset(), listeners = micListeners(), listening = !listeners.isEmpty
-        note(listeners, callMode: h?.callMode == true)
-        let symbol = h?.callMode == true ? "phone.fill" : "headphones"
-        let img = NSImage(systemSymbolName: symbol, accessibilityDescription: h?.mode ?? "No headphones")
-        img?.isTemplate = true
-        guard let b = item.button else { return }
-        b.image = img
-        b.imagePosition = .imageLeading
-        b.appearsDisabled = h == nil
-        b.title = listening ? " mic" : ""
-        b.toolTip = "btmic: " + (h.map { "\($0.name): \($0.mode)" } ?? "no Bluetooth headphones")
-    }
-
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        menu.removeAllItems()
-        func line(_ t: String, indent: Int = 0) {
-            let i = NSMenuItem(title: t, action: nil, keyEquivalent: "")
-            i.isEnabled = false
-            i.indentationLevel = indent
-            menu.addItem(i)
-        }
-        func action(_ t: String, _ sel: Selector, enabled: Bool = true) -> NSMenuItem {
-            let i = NSMenuItem(title: t, action: enabled ? sel : nil, keyEquivalent: "")
-            i.target = self
-            i.isEnabled = enabled
-            menu.addItem(i)
-            return i
-        }
-
-        let h = headset()
-        if let h {
-            line("\(h.name): \(h.mode)")
-        } else {
-            line("No Bluetooth headphones connected")
-        }
-        line("Default mic: \(name(defaultInput()))")
-        menu.addItem(.separator())
-
-        let l = micListeners()
-        line(l.isEmpty ? "Nothing is listening to a mic" : "Listening to a mic:")
-        for x in l {
-            let mics = x.mics.isEmpty ? "" : ": " + x.mics.joined(separator: ", ")
-            line("\(x.app)\(mics)\(x.bluetooth ? "  ⚠︎ headphone mic" : "")", indent: 1)
-        }
-        menu.addItem(.separator())
-
-        _ = action("Mic history…", #selector(showHistory))
-        _ = action("Force out of call mode", #selector(fix), enabled: h?.callMode == true)
-        if guardInstalled {
-            let g = action("Keep Bluetooth mics off the default input", #selector(toggleGuard))
-            g.state = guardRunning() ? .on : .off
-        }
-        if let message { line(message) }
-        menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Quit btmic", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
-    }
-
-    @objc func showHistory() {
-        historyModel.history = history
-        if historyWindow == nil {
-            let w = NSWindow(contentViewController: NSHostingController(rootView: HistoryView(model: historyModel)))
-            w.title = "Mic history"
-            w.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-            w.setContentSize(NSSize(width: 720, height: 600))
-            w.isReleasedWhenClosed = false
-            w.center()
-            historyWindow = w
-        }
-        NSApp.activate(ignoringOtherApps: true)
-        historyWindow?.makeKeyAndOrderFront(nil)
-    }
-
-    @objc func fix() {
-        fixCallMode { [weak self] m in
-            self?.message = m
-            self?.refresh()
-        }
-    }
-
-    @objc func toggleGuard() {
-        setGuard(!guardRunning())
-    }
-}
-
-if CommandLine.arguments.contains("--status") {
-    printStatus()
-    exit(0)
-}
-
-let app = NSApplication.shared
-let delegate = AppDelegate()
-app.delegate = delegate
-app.setActivationPolicy(.accessory)
-app.run()

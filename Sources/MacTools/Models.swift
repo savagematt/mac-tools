@@ -1,0 +1,124 @@
+import AppKit
+import CoreAudio
+import MicHistory
+import Moonlight
+import ServiceManagement
+
+/// The headphones now, the mic history, and the guard.
+@MainActor
+final class HeadphonesModel: ObservableObject {
+    @Published private(set) var headset: Headset?
+    @Published private(set) var defaultMic = ""
+    @Published private(set) var listeners: [Listener] = []
+    @Published private(set) var history = History()
+    @Published private(set) var message: String?
+    /// Keeps Bluetooth mics off the default input, which keeps the headphones
+    /// out of call mode.
+    @Published var guardOn = UserDefaults.standard.bool(forKey: "keepBluetoothMicsOff") {
+        didSet {
+            UserDefaults.standard.set(guardOn, forKey: "keepBluetoothMicsOff")
+            enforceGuard()
+        }
+    }
+
+    private let file: HistoryFile
+    private var saved = Date.distantPast
+    private var recording = History()
+
+    init(file: HistoryFile = .standard) { self.file = file }
+
+    func start() {
+        recording = file.load()
+        history = recording
+        for selector in [kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyServiceRestarted] {
+            var a = addr(selector)
+            AudioObjectAddPropertyListenerBlock(sys, &a, .main) { [weak self] _, _ in
+                MainActor.assumeIsolated {
+                    self?.enforceGuard()
+                    // Again once macOS has settled.
+                    after(2) { self?.enforceGuard() }
+                }
+            }
+        }
+        enforceGuard()
+    }
+
+    private func enforceGuard() {
+        guard guardOn, isBluetooth(defaultInput()), let mic = builtInMic() else { return }
+        setDefaultInput(mic)
+    }
+
+    /// Looks again and adds what's happening to the history, saving when
+    /// something starts or stops and otherwise once a minute.
+    func refresh() {
+        headset = MacTools.headset()
+        defaultMic = name(defaultInput())
+        listeners = micListeners()
+        let now = Date()
+        var active = listeners.map { Span(app: $0.app, start: now, end: now, mics: $0.mics, headset: $0.bluetooth) }
+        if headset?.callMode == true { active.append(Span(app: callModeKey, start: now, end: now)) }
+        let changed = recording.record(active, at: now)
+        if changed || now.timeIntervalSince(saved) >= 60 {
+            recording.compact(now: now)
+            save()
+            history = recording
+        }
+    }
+
+    func save() {
+        file.save(recording)
+        saved = Date()
+    }
+
+    func fix() {
+        fixCallMode { [weak self] m in
+            MainActor.assumeIsolated { self?.message = m }
+        }
+    }
+}
+
+@MainActor
+final class MoonlightModel: ObservableObject {
+    @Published private(set) var running = false
+    @Published private(set) var message: String?
+    @Published private(set) var ok = true
+    @Published var reopen = true
+
+    func bump() {
+        guard !running else { return }
+        running = true
+        ok = true
+        message = "Starting…"
+        let reopen = reopen
+        Task.detached {
+            let outcome = Moonlight.bump(RealSystem(), reopen: reopen) { step in
+                Task { @MainActor in if self.running { self.message = step } }
+            }
+            await MainActor.run {
+                self.running = false
+                self.ok = outcome.ok
+                self.message = outcome.message
+            }
+        }
+    }
+}
+
+/// Starting at login, through macOS's own Login Items.
+enum LoginItem {
+    static var enabled: Bool { SMAppService.mainApp.status == .enabled }
+
+    static func set(_ on: Bool) throws {
+        if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+    }
+}
+
+/// On the first run only, so that turning it off sticks.
+func startAtLoginByDefault() {
+    guard Bundle.main.bundleIdentifier != nil, !UserDefaults.standard.bool(forKey: "loginItemSet") else { return }
+    do {
+        try LoginItem.set(true)
+        UserDefaults.standard.set(true, forKey: "loginItemSet")
+    } catch {
+        NSLog("MacTools: couldn't add a login item: \(error)")
+    }
+}

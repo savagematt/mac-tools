@@ -2,21 +2,15 @@ import DiskHistCore
 import Foundation
 
 let usage = """
-usage: diskhist                open the window
-       diskhist show [--min 10GB] [--since 7d|yyyy-MM-dd]
-       diskhist scan [--if-due]
-       diskhist history <directory>
-       diskhist list
-
-show     tree of the latest snapshot, with changes since the previous one
-         (or since a number of days ago, or a date)
-scan     take today's snapshot now; --if-due skips it if there already is one
-history  one directory's size in every snapshot
-list     the snapshots, with total and free space
+usage: MacTools disk [show] [--min 1GB] [--since 7d|yyyy-MM-dd]
+       MacTools disk scan [--if-due]
+       MacTools disk history <directory>
+       MacTools disk list
+       MacTools status
 """
 
 func fail(_ message: String) -> Never {
-    FileHandle.standardError.write(Data("diskhist: \(message)\n".utf8))
+    FileHandle.standardError.write(Data("MacTools: \(message)\n".utf8))
     exit(1)
 }
 
@@ -44,8 +38,8 @@ struct CLI {
         case "help", "--help", "-h":
             print(usage)
         case "show":
-            let text = option("--min") ?? "10GB"
-            guard let min = parseSize(text) else { fail("bad size \(text): use e.g. 10GB or 500MB") }
+            let text = option("--min") ?? "1GB"
+            guard let min = parseSize(text) else { fail("bad size \(text): use e.g. 1GB or 500MB") }
             let since = option("--since")
             noMoreArguments()
             try show(min: min, since: since)
@@ -72,7 +66,7 @@ struct CLI {
     }
 
     func latestSnapshot() throws -> Snapshot {
-        guard let d = store.days().last else { fail("no snapshots yet: run `diskhist scan`") }
+        guard let d = store.days().last else { fail("no snapshots yet: run `MacTools disk scan`") }
         return try store.load(d)
     }
 
