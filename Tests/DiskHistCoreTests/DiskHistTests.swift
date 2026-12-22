@@ -187,3 +187,13 @@ private func snapshot(_ day: String, _ dirs: [String: Int64]) -> Snapshot {
     #expect(e.rows(root).map(\.id) == [""])
     #expect(e.left("", in: root) == "")
 }
+
+@Test func rowsKnowTheirParentsSize() {
+    let root = nodes(snapshot("2026-01-01", ["": 100, "a": 60, "a/b": 30]), min: 1, since: nil)
+    #expect(Expansion().rows(root).map(\.parentSize) == [100, 100, 60])
+    #expect(percent(30, of: 60) == "50%")
+    #expect(percent(1, of: 1000) == "<1%")
+    #expect(percent(997, of: 1000) == "99%")
+    #expect(percent(5, of: 5) == "100%")
+    #expect(percent(0, of: 0) == "0%")
+}

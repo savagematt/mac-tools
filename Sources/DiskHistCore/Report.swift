@@ -16,6 +16,15 @@ public func formatDuration(_ seconds: Double) -> String {
     return "\(s / 3600) h \(s % 3600 / 60) min"
 }
 
+/// "42%", "<1%": how much of `whole` is `part`.
+public func percent(_ part: Int64, of whole: Int64) -> String {
+    guard whole > 0, part > 0 else { return "0%" }
+    let p = Double(part) / Double(whole) * 100
+    if p < 1 { return "<1%" }
+    // Only the whole thing is 100%.
+    return "\(part < whole ? min(99, Int(p.rounded())) : Int(p.rounded()))%"
+}
+
 /// How much of a scan is done, from 0 to 0.99, given the bytes we expect.
 public func fraction(_ done: Int64, of expected: Int64) -> Double {
     expected > 0 ? min(0.99, max(0, Double(done) / Double(expected))) : 0

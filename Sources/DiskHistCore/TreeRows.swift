@@ -4,6 +4,8 @@ public struct TreeRow: Identifiable, Sendable {
     public let node: Node
     public let depth: Int
     public let open: Bool
+    /// The size of the directory this one is in; the root's is its own.
+    public let parentSize: Int64
 }
 
 /// Which directories are open: the big ones, unless opened or closed by hand.
@@ -21,12 +23,12 @@ public struct Expansion: Sendable {
 
     public func rows(_ root: Node) -> [TreeRow] {
         var out: [TreeRow] = []
-        func add(_ node: Node, _ depth: Int) {
+        func add(_ node: Node, _ depth: Int, in parentSize: Int64) {
             let open = isOpen(node, in: root)
-            out.append(TreeRow(node: node, depth: depth, open: open))
-            if open { for child in node.children ?? [] { add(child, depth + 1) } }
+            out.append(TreeRow(node: node, depth: depth, open: open, parentSize: parentSize))
+            if open { for child in node.children ?? [] { add(child, depth + 1, in: node.size) } }
         }
-        add(root, 0)
+        add(root, 0, in: root.size)
         return out
     }
 

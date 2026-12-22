@@ -229,7 +229,8 @@ struct DirectoryList: View {
     var body: some View {
         ScrollViewReader { scroller in
             List(expansion.rows(root), selection: $model.selection) { row in
-                Row(model: model, node: row.node, depth: row.depth, whole: root.size, open: row.open) {
+                Row(model: model, node: row.node, depth: row.depth, whole: root.size, parentSize: row.parentSize,
+                    open: row.open) {
                     expansion.toggle(row.id)
                 }
                 .tag(row.id)
@@ -255,6 +256,7 @@ struct Row: View {
     let node: Node
     let depth: Int
     let whole: Int64
+    let parentSize: Int64
     let open: Bool
     let toggle: () -> Void
 
@@ -273,14 +275,19 @@ struct Row: View {
             .padding(.leading, CGFloat(depth) * 16)
             Spacer(minLength: 12)
             change.frame(width: 110, alignment: .trailing)
+            // The faint bar behind is the parent directory, on the same scale.
             GeometryReader { g in
-                UnevenRoundedRectangle(bottomTrailingRadius: 4, topTrailingRadius: 4)
-                    .fill(Theme.accent)
-                    .frame(width: max(2, g.size.width * CGFloat(node.size) / CGFloat(max(whole, 1))))
+                ZStack(alignment: .leading) {
+                    bar(Color.primary.opacity(0.18), g.size.width, parentSize)
+                    bar(Theme.accent, g.size.width, node.size)
+                }
             }
             .frame(width: 120, height: 8)
             Text(format(node.size)).monospacedDigit().frame(width: 76, alignment: .trailing)
+            Text(percent(node.size, of: parentSize))
+                .monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .trailing)
         }
+        .help("\(percent(node.size, of: parentSize)) of the folder it’s in, \(percent(node.size, of: whole)) of everything scanned")
         .contextMenu {
             Button("Show in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: model.fullPath(node.path))])
@@ -290,6 +297,12 @@ struct Row: View {
                 NSPasteboard.general.setString(model.fullPath(node.path), forType: .string)
             }
         }
+    }
+
+    private func bar(_ color: Color, _ width: CGFloat, _ size: Int64) -> some View {
+        UnevenRoundedRectangle(bottomTrailingRadius: 4, topTrailingRadius: 4)
+            .fill(color)
+            .frame(width: max(2, width * CGFloat(size) / CGFloat(max(whole, 1))))
     }
 
     @ViewBuilder private var change: some View {
