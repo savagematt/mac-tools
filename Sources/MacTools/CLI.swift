@@ -58,7 +58,8 @@ struct CLI {
             noMoreArguments()
             for d in store.days() {
                 let s = try store.load(d)
-                print("\(d)  scanned \(format(s.total)), \(format(s.volumeFree)) free")
+                let took = s.seconds.map { ", took \(formatDuration($0))" } ?? ""
+                print("\(d)  scanned \(format(s.total)), \(format(s.volumeFree)) free\(took)")
             }
         default:
             fail("unknown command \(command)\n\(usage)")

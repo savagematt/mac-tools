@@ -8,6 +8,19 @@ public func format(_ bytes: Int64) -> String {
     return sign + String(format: "%.0f MB", b / 1e6)
 }
 
+/// "45 s", "4 min 10 s", "1 h 5 min".
+public func formatDuration(_ seconds: Double) -> String {
+    let s = Int(seconds.rounded())
+    if s < 60 { return "\(s) s" }
+    if s < 3600 { return "\(s / 60) min \(s % 60) s" }
+    return "\(s / 3600) h \(s % 3600 / 60) min"
+}
+
+/// How much of a scan is done, from 0 to 0.99, given the bytes we expect.
+public func fraction(_ done: Int64, of expected: Int64) -> Double {
+    expected > 0 ? min(0.99, max(0, Double(done) / Double(expected))) : 0
+}
+
 /// "10GB", "500 MB", "1.5tb" -> bytes.
 public func parseSize(_ text: String) -> Int64? {
     let t = text.uppercased().replacingOccurrences(of: " ", with: "")

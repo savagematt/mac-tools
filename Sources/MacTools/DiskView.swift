@@ -13,6 +13,10 @@ struct DiskView: View {
             if let latest = model.latest, let root = model.root {
                 VStack(spacing: 0) {
                     Header(model: model, latest: latest)
+                    if model.scanning {
+                        ScanProgressView(model: model)
+                            .padding([.horizontal, .bottom], 16)
+                    }
                     Divider()
                     HistoryChart(model: model)
                         .frame(height: 170)
@@ -32,6 +36,7 @@ struct DiskView: View {
                         Button("Full Disk Access…", action: openFullDiskAccess)
                     }
                     ScanButton(model: model)
+                    if model.scanning { ScanProgressView(model: model).padding(.horizontal, 40) }
                     if let error = model.error { Text(error).foregroundStyle(Theme.grew) }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -55,6 +60,67 @@ struct ScanButton: View {
     }
 }
 
+struct ScanProgressView: View {
+    @ObservedObject var model: DiskModel
+
+    var body: some View {
+        TimelineView(.periodic(from: model.scanStarted, by: 1)) { context in
+            let elapsed = context.date.timeIntervalSince(model.scanStarted)
+            let done = fraction(model.progress.bytes, of: model.expected)
+            VStack(alignment: .leading, spacing: 4) {
+                ProgressView(value: done).tint(Theme.accent)
+                HStack {
+                    Text("About \(Int(done * 100))%: \(format(model.progress.bytes)), \(model.progress.items.formatted()) items")
+                    Spacer()
+                    Text("\(formatDuration(elapsed)) so far" + remaining(elapsed, done))
+                }
+                .monospacedDigit()
+                Text("/" + model.progress.path).lineLimit(1).truncationMode(.middle)
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    /// From how long the last scan took, or else from the rate so far.
+    private func remaining(_ elapsed: Double, _ done: Double) -> String {
+        let left: Double
+        if let last = model.latest?.seconds {
+            left = last - elapsed
+        } else if done > 0.05 {
+            left = elapsed / done - elapsed
+        } else {
+            return ""
+        }
+        return left > 1 ? ", about \(formatDuration(left)) to go" : ""
+    }
+}
+
+/// How long each scan took.
+struct ScanTimes: View {
+    let snapshots: [Snapshot]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Scan times").font(.headline)
+            ScrollView {
+                Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 4) {
+                    ForEach(snapshots.reversed(), id: \.day) { s in
+                        GridRow {
+                            Text(s.taken.formatted(.dateTime.day().month().hour().minute()))
+                            Text(s.seconds.map(formatDuration) ?? "not noted")
+                            Text(format(s.total)).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .monospacedDigit()
+            }
+            .frame(maxHeight: 260)
+        }
+        .padding(14)
+    }
+}
+
 struct Stat: View {
     let label: String
     let value: String
@@ -72,6 +138,7 @@ struct Stat: View {
 struct Header: View {
     @ObservedObject var model: DiskModel
     let latest: Snapshot
+    @State private var showingTimes = false
 
     var body: some View {
         let used = latest.volumeSize - latest.volumeFree
@@ -83,7 +150,12 @@ struct Header: View {
                     Stat(label: "Used since \(old.day)", value: signed(d), detail: d > 0 ? "more in use" : "freed")
                 }
                 Stat(label: "Last scan", value: latest.taken.formatted(.dateTime.day().month()),
-                     detail: latest.taken.formatted(date: .omitted, time: .shortened))
+                     detail: latest.taken.formatted(date: .omitted, time: .shortened)
+                        + (latest.seconds.map { ", took \(formatDuration($0))" } ?? ""))
+                Button { showingTimes = true } label: { Image(systemName: "clock.arrow.circlepath") }
+                    .buttonStyle(.borderless)
+                    .help("How long past scans took")
+                    .popover(isPresented: $showingTimes) { ScanTimes(snapshots: model.snapshots) }
                 Spacer()
                 ScanButton(model: model)
             }
@@ -152,28 +224,29 @@ struct HistoryChart: View {
 struct DirectoryList: View {
     @ObservedObject var model: DiskModel
     let root: Node
-    /// Directories opened or closed by hand; the rest open if they're big.
-    @State private var toggled: Set<String> = []
+    @State private var expansion = Expansion()
 
     var body: some View {
-        List(selection: $model.selection) {
-            rows(root, depth: 0)
+        ScrollViewReader { scroller in
+            List(expansion.rows(root), selection: $model.selection) { row in
+                Row(model: model, node: row.node, depth: row.depth, whole: root.size, open: row.open) {
+                    expansion.toggle(row.id)
+                }
+                .tag(row.id)
+            }
+            .listStyle(.inset)
+            // Up and down are the list's own; these open, close and move between levels.
+            .onKeyPress(.rightArrow) { arrow { expansion.right($0, in: root) }; return .handled }
+            .onKeyPress(.leftArrow) { arrow { expansion.left($0, in: root) }; return .handled }
+            .onChange(of: model.selection) { _, selected in
+                if let selected { scroller.scrollTo(selected) }
+            }
         }
-        .listStyle(.inset)
     }
 
-    private func rows(_ node: Node, depth: Int) -> AnyView {
-        let big = node.path.isEmpty || node.size > root.size / 4
-        let open = big != toggled.contains(node.path)
-        return AnyView(Group {
-            Row(model: model, node: node, depth: depth, whole: root.size, open: open) {
-                toggled.formSymmetricDifference([node.path])
-            }
-            .tag(node.path)
-            if open {
-                ForEach(node.children ?? []) { rows($0, depth: depth + 1) }
-            }
-        })
+    private func arrow(_ move: (String) -> String) {
+        guard let selected = model.selection else { return }
+        model.selection = move(selected)
     }
 }
 
@@ -244,7 +317,7 @@ struct Footer: View {
             if let error = model.error { Text(error).foregroundStyle(Theme.grew) }
             if latest.unreadableCount > 0 {
                 HStack {
-                    Text("\(latest.unreadableCount) items couldn't be read, so sizes may be low.")
+                    Text("Couldn’t read \(latest.unreadableCount.formatted()) of the files and folders, so sizes may be low.")
                         .help(latest.unreadable.prefix(30).joined(separator: "\n"))
                     Button("Full Disk Access…", action: openFullDiskAccess).buttonStyle(.link)
                 }

@@ -27,17 +27,18 @@ public struct Settings: Sendable {
 
     /// Scans, saves today's snapshot and thins out old ones.
     @discardableResult
-    public func takeSnapshot() throws -> Snapshot {
+    public func takeSnapshot(progress: ((ScanProgress) -> Void)? = nil) throws -> Snapshot {
         let start = Date()
-        let r = try scan(root: root, floor: floor)
+        let r = try scan(root: root, floor: floor, progress: progress)
         var fs = statfs()
         guard statfs(root, &fs) == 0 else { throw ScanError(description: "statfs failed on \(root)") }
-        let s = Snapshot(day: day(of: start), taken: start, root: root, floor: floor, total: r.total,
+        var s = Snapshot(day: day(of: start), taken: start, root: root, floor: floor, total: r.total,
                          volumeSize: Int64(fs.f_blocks) * Int64(fs.f_bsize),
                          volumeFree: Int64(fs.f_bavail) * Int64(fs.f_bsize),
                          unreadableCount: r.unreadable.count,
                          unreadable: Array(r.unreadable.sorted().prefix(200)),
                          dirs: r.dirs)
+        s.seconds = Date().timeIntervalSince(start)
         try store.save(s)
         for old in expired(days: store.days(), today: s.day) { try store.remove(old) }
         return s

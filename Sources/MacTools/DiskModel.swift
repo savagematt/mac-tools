@@ -40,6 +40,10 @@ final class DiskModel: ObservableObject {
     @Published private(set) var root: Node?
     @Published private(set) var old: Snapshot?
     @Published private(set) var scanning = false
+    @Published private(set) var progress = ScanProgress()
+    @Published private(set) var scanStarted = Date()
+    /// The bytes we expect this scan to find, for the progress bar.
+    @Published private(set) var expected: Int64 = 0
     @Published var error: String?
 
     var latest: Snapshot? { snapshots.last }
@@ -89,10 +93,21 @@ final class DiskModel: ObservableObject {
         guard !scanning else { return }
         scanning = true
         error = nil
+        progress = ScanProgress()
+        scanStarted = Date()
+        // What the last scan found, or for the first one everything in use, which
+        // is a bit more than a scan can see.
+        var fs = statfs()
+        let used = statfs(settings.root, &fs) == 0 ? Int64(fs.f_blocks - fs.f_bavail) * Int64(fs.f_bsize) : 0
+        expected = latest?.total ?? used
         let settings = settings
         Task {
             do {
-                _ = try await Task.detached(priority: .utility) { try settings.takeSnapshot() }.value
+                _ = try await Task.detached(priority: .utility) {
+                    try settings.takeSnapshot { p in
+                        Task { @MainActor in self.progress = p }
+                    }
+                }.value
             } catch {
                 self.error = "\(error)"
             }

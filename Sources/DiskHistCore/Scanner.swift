@@ -9,13 +9,24 @@ public struct ScanResult {
     public var unreadable: [String] = []
 }
 
+/// How far a scan has got.
+public struct ScanProgress: Sendable, Equatable {
+    public var items = 0
+    public var bytes: Int64 = 0
+    /// The directory being read, relative to the root.
+    public var path = ""
+
+    public init() {}
+}
+
 public struct ScanError: Error, CustomStringConvertible {
     public let description: String
 }
 
 /// Adds up the space allocated under `root`, without following symlinks or
 /// crossing into other volumes. Hard-linked files are counted once.
-public func scan(root: String, floor: Int64) throws -> ScanResult {
+public func scan(root: String, floor: Int64,
+                 progress: ((ScanProgress) -> Void)? = nil) throws -> ScanResult {
     // Looking into an iCloud (or other cloud) folder must not download it.
     setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_PROCESS,
                    IOPOL_MATERIALIZE_DATALESS_FILES_OFF)
@@ -35,6 +46,8 @@ public func scan(root: String, floor: Int64) throws -> ScanResult {
     var result = ScanResult()
     var sizes: [Int64] = []  // running totals of the directories being walked
     var linked = Set<UInt64>()
+    var done = ScanProgress()
+    var reported = DispatchTime.now()
     let prefix = root.hasSuffix("/") ? root.utf8.count : root.utf8.count + 1
 
     func relative(_ e: UnsafeMutablePointer<FTSENT>) -> String {
@@ -52,9 +65,19 @@ public func scan(root: String, floor: Int64) throws -> ScanResult {
     }
 
     while let e = fts_read(fts) {
+        done.items += 1
+        // A few times a second is plenty.
+        if let progress, Int32(e.pointee.fts_info) == FTS_D,
+           DispatchTime.now().uptimeNanoseconds - reported.uptimeNanoseconds > 200_000_000 {
+            reported = .now()
+            done.path = relative(e)
+            progress(done)
+        }
         switch Int32(e.pointee.fts_info) {
         case FTS_D:
-            sizes.append(allocated(e))
+            let size = allocated(e)
+            sizes.append(size)
+            done.bytes += size
         case FTS_DP:
             close(e)
         case FTS_DNR:  // comes instead of FTS_DP
@@ -65,7 +88,9 @@ public func scan(root: String, floor: Int64) throws -> ScanResult {
         default:
             guard !sizes.isEmpty, let s = e.pointee.fts_statp else { continue }
             if s.pointee.st_nlink > 1, !linked.insert(s.pointee.st_ino).inserted { continue }
-            sizes[sizes.count - 1] += allocated(e)
+            let size = allocated(e)
+            sizes[sizes.count - 1] += size
+            done.bytes += size
         }
     }
     return result

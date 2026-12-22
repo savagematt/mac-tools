@@ -12,6 +12,8 @@ public struct Snapshot: Codable, Sendable {
     public var unreadableCount: Int
     public var unreadable: [String]
     public var dirs: [String: Int64]
+    /// How long the scan took; snapshots from before this was noted lack it.
+    public var seconds: Double?
 
     public init(day: String, taken: Date, root: String, floor: Int64, total: Int64, volumeSize: Int64,
                 volumeFree: Int64, unreadableCount: Int, unreadable: [String], dirs: [String: Int64]) {

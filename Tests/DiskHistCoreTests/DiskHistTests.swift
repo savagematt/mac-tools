@@ -132,3 +132,58 @@ private func snapshot(_ day: String, _ dirs: [String: Int64]) -> Snapshot {
     #expect(root.children?[0].children?.map(\.name) == ["c"])
     #expect(root.children?[0].before == 40)
 }
+
+@Test func scanReportsProgressAndSnapshotsNoteTheTime() throws {
+    let root = try tempDir(), data = try tempDir()
+    defer {
+        try? FileManager.default.removeItem(at: root)
+        try? FileManager.default.removeItem(at: data)
+    }
+    for i in 0..<50 { try write(root.appendingPathComponent("d\(i)/f"), bytes: 1_000) }
+
+    var seen: [ScanProgress] = []
+    let r = try scan(root: root.path, floor: 0) { seen.append($0) }
+    #expect(seen.allSatisfy { $0.bytes <= r.total })
+
+    let store = Store(dir: data)
+    let taken = try Settings(root: root.path, store: store, floor: 0).takeSnapshot()
+    #expect(taken.seconds != nil)
+    #expect(try store.load(taken.day).seconds == taken.seconds)
+}
+
+@Test func oldSnapshotsWithoutATimeStillLoad() throws {
+    let dir = try tempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = Store(dir: dir)
+    try store.save(snapshot("2026-01-01", ["": 1]))
+    #expect(try store.load("2026-01-01").seconds == nil)
+}
+
+@Test func progressAndDurationsRead() {
+    #expect(fraction(50, of: 100) == 0.5)
+    #expect(fraction(200, of: 100) == 0.99)
+    #expect(fraction(5, of: 0) == 0)
+    #expect(formatDuration(45) == "45 s")
+    #expect(formatDuration(250) == "4 min 10 s")
+    #expect(formatDuration(3900) == "1 h 5 min")
+}
+
+@Test func arrowsOpenCloseAndMoveBetweenLevels() {
+    let root = nodes(snapshot("2026-01-01", ["": 100, "a": 60, "a/b": 50, "c": 10, "c/d": 5]), min: 1, since: nil)
+    var e = Expansion()
+    // Big directories start open.
+    #expect(e.rows(root).map(\.id) == ["", "a", "a/b", "c"])
+
+    #expect(e.right("c", in: root) == "c")
+    #expect(e.rows(root).map(\.id) == ["", "a", "a/b", "c", "c/d"])
+    #expect(e.right("c", in: root) == "c/d")
+    #expect(e.right("c/d", in: root) == "c/d")
+
+    #expect(e.left("c/d", in: root) == "c")
+    #expect(e.left("c", in: root) == "c")
+    #expect(e.rows(root).map(\.id) == ["", "a", "a/b", "c"])
+    #expect(e.left("c", in: root) == "")
+    #expect(e.left("", in: root) == "")
+    #expect(e.rows(root).map(\.id) == [""])
+    #expect(e.left("", in: root) == "")
+}
