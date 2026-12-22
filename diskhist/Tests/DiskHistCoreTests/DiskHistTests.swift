@@ -1,0 +1,134 @@
+import Foundation
+import Testing
+@testable import DiskHistCore
+
+private func tempDir() throws -> URL {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("diskhist-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    return url
+}
+
+private func write(_ url: URL, bytes: Int) throws {
+    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    // Random, so that the filesystem can't store it as less than its length.
+    try Data((0..<bytes).map { _ in UInt8.random(in: 0...255) }).write(to: url)
+}
+
+private func snapshot(_ day: String, _ dirs: [String: Int64]) -> Snapshot {
+    Snapshot(day: day, taken: Date(timeIntervalSince1970: 0), root: "/r", floor: 1_000_000_000,
+             total: dirs[""] ?? 0, volumeSize: 0, volumeFree: 0, unreadableCount: 0, unreadable: [], dirs: dirs)
+}
+
+@Test func scanAddsUpNestedDirectories() throws {
+    let root = try tempDir()
+    defer { try? FileManager.default.removeItem(at: root) }
+    try write(root.appendingPathComponent("big/inner/a"), bytes: 3_000_000)
+    try write(root.appendingPathComponent("big/b"), bytes: 2_000_000)
+    try write(root.appendingPathComponent("small/c"), bytes: 1_000)
+
+    let r = try scan(root: root.path, floor: 1_000_000)
+    #expect(Set(r.dirs.keys) == ["", "big", "big/inner"])
+    #expect(r.dirs["big/inner"]! >= 3_000_000)
+    #expect(r.dirs["big"]! >= 5_000_000)
+    #expect(r.total >= r.dirs["big"]!)
+    #expect(r.total < 5_500_000)
+}
+
+@Test func scanCountsHardLinksOnceAndSkipsSymlinks() throws {
+    let root = try tempDir()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let file = root.appendingPathComponent("a/file")
+    try write(file, bytes: 2_000_000)
+    try FileManager.default.linkItem(at: file, to: root.appendingPathComponent("a/link"))
+    try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("alias"),
+                                               withDestinationURL: root.appendingPathComponent("a"))
+
+    let r = try scan(root: root.path, floor: 0)
+    #expect(r.total >= 2_000_000 && r.total < 2_500_000)
+    #expect(r.dirs["alias"] == nil)
+}
+
+@Test func scanReportsUnreadableDirectoriesAndCarriesOn() throws {
+    let root = try tempDir()
+    let locked = root.appendingPathComponent("locked")
+    defer {
+        chmod(locked.path, 0o755)
+        try? FileManager.default.removeItem(at: root)
+    }
+    try write(locked.appendingPathComponent("hidden"), bytes: 1_000)
+    try write(root.appendingPathComponent("z/after"), bytes: 2_000_000)
+    chmod(locked.path, 0)
+
+    let r = try scan(root: root.path, floor: 1_000_000)
+    #expect(r.unreadable == ["locked"])
+    #expect(r.dirs["z"] != nil)
+    #expect(r.total >= 2_000_000)
+}
+
+@Test func scanOfAMissingRootFails() {
+    #expect(throws: ScanError.self) { try scan(root: "/nonexistent-diskhist", floor: 0) }
+}
+
+@Test func treeShowsChangesAndWhatDropped() {
+    let old = snapshot("2026-01-01", ["": 50_000_000_000, "a": 20_000_000_000, "gone": 15_000_000_000])
+    let new = snapshot("2026-01-02", ["": 60_000_000_000, "a": 25_000_000_000, "a/b": 12_000_000_000,
+                                      "little": 2_000_000_000])
+    let text = tree(new, min: 10_000_000_000, since: old).joined(separator: "\n")
+    #expect(text.contains("a/  (+5.0 GB)"))
+    #expect(text.contains("b/  (up from under 1.0 GB)"))
+    #expect(!text.contains("little"))
+    #expect(text.contains("gone/  15.0 GB -> under 1.0 GB"))
+}
+
+@Test func sizesParse() {
+    #expect(parseSize("10GB") == 10_000_000_000)
+    #expect(parseSize("500 mb") == 500_000_000)
+    #expect(parseSize("10") == nil)
+    #expect(parseSize("-1GB") == nil)
+}
+
+@Test func storeRoundTripsAndKeepsOnePerDay() throws {
+    let dir = try tempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = Store(dir: dir)
+    try store.save(snapshot("2026-01-02", ["": 1]))
+    try store.save(snapshot("2026-01-02", ["": 2]))
+    try store.save(snapshot("2026-01-01", ["": 3]))
+    #expect(store.days() == ["2026-01-01", "2026-01-02"])
+    #expect(try store.load("2026-01-02").dirs[""] == 2)
+}
+
+@Test func oldSnapshotsThinOut() throws {
+    let today = "2026-06-30"
+    let now = date(ofDay: today)!
+    var kept: [String] = []
+    // Thinning after each day's snapshot, as the agent does.
+    for back in stride(from: 800, through: 0, by: -1) {
+        let d = date(ofDay: today)!.addingTimeInterval(Double(-back) * 86400)
+        kept.append(String(ISO8601DateFormatter().string(from: d).prefix(10)))
+        let gone = Set(expired(days: kept, today: kept.last!))
+        kept.removeAll(where: gone.contains)
+    }
+    let ages = kept.map { Int(now.timeIntervalSince(date(ofDay: $0)!) / 86400) }
+    #expect((0...30).allSatisfy(ages.contains))
+    let weekly = ages.filter { $0 > 30 && $0 <= 365 }
+    #expect((47...50).contains(weekly.count))
+    #expect((14...16).contains(ages.filter { $0 > 365 }.count))
+    #expect(expired(days: kept, today: today).isEmpty)
+}
+
+@Test func baselinePicksTheRightDay() {
+    let days = ["2026-01-01", "2026-01-05", "2026-01-09", "2026-01-10"]
+    #expect(baselineDay(days, latest: "2026-01-10", target: nil) == "2026-01-09")
+    #expect(baselineDay(days, latest: "2026-01-10", target: "2026-01-07") == "2026-01-05")
+    #expect(baselineDay(days, latest: "2026-01-10", target: "2025-01-01") == "2026-01-01")
+    #expect(baselineDay(["2026-01-01"], latest: "2026-01-01", target: nil) == nil)
+}
+
+@Test func nodesFormABiggestFirstTree() {
+    let s = snapshot("2026-01-02", ["": 90, "a": 20, "b": 50, "b/c": 30, "tiny": 1])
+    let root = nodes(s, min: 10, since: snapshot("2026-01-01", ["b": 40]))
+    #expect(root.children?.map(\.path) == ["b", "a"])
+    #expect(root.children?[0].children?.map(\.name) == ["c"])
+    #expect(root.children?[0].before == 40)
+}
