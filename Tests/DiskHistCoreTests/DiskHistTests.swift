@@ -288,41 +288,67 @@ private func snapshot(_ day: String, _ dirs: [String: Int64]) -> Snapshot {
     #expect(gone["a"] == nil && gone[""]?.count == bigFileLimit - 1)
 }
 
-@Test func marksToggleAndTrash() throws {
+@Test func stagingAndTrashing() throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let folder = dir.appendingPathComponent("folder")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }
-    let goes = dir.appendingPathComponent("goes").path
+    let inner = folder.appendingPathComponent("inner").path
     let stays = dir.appendingPathComponent("stays").path
-    try Data("a".utf8).write(to: URL(fileURLWithPath: goes))
-    try Data("b".utf8).write(to: URL(fileURLWithPath: stays))
+    let changed = dir.appendingPathComponent("changed").path
+    let link = dir.appendingPathComponent("link").path
+    for path in [inner, stays, changed] { try Data("a".utf8).write(to: URL(fileURLWithPath: path)) }
+    try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: folder.path)
 
-    var marks = Marks()
-    marks.toggle(goes, size: 1)
-    marks.toggle(stays, size: 3)
-    marks.toggle(dir.path, size: 2)
-    marks.toggle(dir.appendingPathComponent("missing").path, size: 4)
-    #expect(marks.list.map(\.size) == [4, 3, 2, 1])
+    var staging = Staging()
+    staging.stage(inner, size: 2, isFolder: false)
+    staging.stage(folder.path, size: 10, isFolder: true)
+    // The folder takes in what was inside it.
+    #expect(!staging.contains(inner))
+    staging.stage(inner, size: 2, isFolder: false)
+    #expect(!staging.contains(inner))
+    #expect(staging.folder(containing: inner) == folder.path)
+    staging.stage(stays, size: 3, isFolder: false)
+    staging.stage(changed, size: 1, isFolder: true)
+    staging.stage(link, size: 1, isFolder: true)
+    staging.stage(dir.appendingPathComponent("missing").path, size: 4, isFolder: false)
+    #expect(staging.total == 19)
 
     let store = Store(dir: dir.appendingPathComponent("store"))
-    try store.saveMarks(marks)
-    #expect(store.loadMarks() == marks)
+    try store.saveStaging(staging)
+    #expect(store.loadStaging() == staging)
 
     struct Refused: Error {}
     var moved: [String] = []
-    let result = marks.trash { url in
+    let result = staging.trash { url in
         if url.path == stays { throw Refused() }
         moved.append(url.path)
-        return URL(fileURLWithPath: "/trash/goes")
+        return URL(fileURLWithPath: "/trash/folder")
     }
-    #expect(moved == [goes])
-    #expect(result.failures.count == 2)
-    #expect(result.trashed.map(\.path) == [goes])
-    #expect(result.trashed.first?.trashPath == "/trash/goes")
-    #expect(Set(marks.files.keys) == [stays, dir.path])
+    #expect(moved == [folder.path])
+    #expect(result.failures.count == 3)
+    #expect(result.trashed.map(\.path) == [folder.path])
+    #expect(result.trashed.first?.isFolder == true)
+    #expect(Set(staging.list.map(\.path)) == [stays, changed, link])
 
-    marks.toggle(stays, size: 3)
-    #expect(!marks.contains(stays))
+    staging.unstage(stays)
+    #expect(!staging.contains(stays))
+}
+
+@Test func someThingsCannotBeDeleted() {
+    let home = "/Users/a"
+    for path in ["/", "/Users", home, "/Applications", "/System/Volumes/Data", "/System/Library/x",
+                 "\(home)/Documents", "\(home)/Library", "\(home)/Library/Group Containers",
+                 "\(home)/Library/CloudStorage/Dropbox", "\(home)/.Trash/x"] {
+        #expect(isProtected(path, home: home), "\(path)")
+    }
+    for path in ["\(home)/.gradle/.gradle_bak", "\(home)/Library/Caches/x",
+                 "\(home)/Library/CloudStorage/Dropbox/minecraft", "/Applications/x.app"] {
+        #expect(!isProtected(path, home: home), "\(path)")
+    }
+    #expect(deletionWarning("\(home)/Library/Group Containers/x", home: home) != nil)
+    #expect(deletionWarning("\(home)/Library/CloudStorage/Dropbox/x", home: home) != nil)
+    #expect(deletionWarning("\(home)/.gradle/x", home: home) == nil)
 }
 
 @Test func userPathDropsTheDataVolume() {
@@ -338,7 +364,7 @@ private func snapshot(_ day: String, _ dirs: [String: Int64]) -> Snapshot {
     #expect(try store.loadDeletions().isEmpty)
 
     let first = Deletion(date: Date(timeIntervalSince1970: 1_000), path: "/a", size: 1, trashPath: nil)
-    let second = Deletion(date: Date(timeIntervalSince1970: 2_000), path: "/b", size: 2, trashPath: "/t/b")
+    let second = Deletion(date: Date(timeIntervalSince1970: 2_000), path: "/b", size: 2, trashPath: "/t/b", isFolder: true)
     try store.addDeletions([first])
     try store.addDeletions([second])
     #expect(try store.loadDeletions() == [first, second])

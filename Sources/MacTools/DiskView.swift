@@ -28,9 +28,9 @@ struct DiskView: View {
                         BigFilesView(model: model)
                             .frame(minWidth: 260, idealWidth: 340, maxWidth: 560, maxHeight: .infinity)
                     }
-                    if !model.marks.isEmpty || !model.trashFailures.isEmpty {
+                    if !model.staging.isEmpty || !model.trashFailures.isEmpty {
                         Divider()
-                        MarkedBar(model: model)
+                        StagedBar(model: model, free: latest.volumeFree)
                     }
                     Footer(model: model, latest: latest)
                 }
@@ -271,7 +271,11 @@ struct Row: View {
     let toggle: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
+        let path = userPath(model.fullPath(node.path))
+        let staged = model.staging.contains(path)
+        let inside = model.staging.folder(containing: path) != nil
+        let gone = !node.path.isEmpty && !FileManager.default.fileExists(atPath: path)
+        return HStack(spacing: 10) {
             HStack(spacing: 4) {
                 Button(action: toggle) {
                     Image(systemName: open ? "chevron.down" : "chevron.right")
@@ -279,8 +283,9 @@ struct Row: View {
                 }
                 .buttonStyle(.plain)
                 .opacity(node.children == nil ? 0 : 1)
-                Image(systemName: "folder").foregroundStyle(.secondary)
-                Text(node.path.isEmpty && node.name == Settings.defaultRoot ? "All data" : node.name).lineLimit(1).truncationMode(.middle)
+                Image(systemName: staged || inside ? "trash.fill" : "folder")
+                    .foregroundStyle(staged ? AnyShapeStyle(Theme.grew) : AnyShapeStyle(.secondary))
+                Text(node.path.isEmpty && node.name == Settings.defaultRoot ? "All data" : node.name).strikethrough(gone).lineLimit(1).truncationMode(.middle)
             }
             .padding(.leading, CGFloat(depth) * 16)
             Spacer(minLength: 12)
@@ -303,6 +308,8 @@ struct Row: View {
         .contextMenu {
             Button(node.path.isEmpty ? "Rescan everything" : "Rescan this folder") { model.rescan(node.path) }
                 .disabled(model.scanning)
+            Divider()
+            StageButton(model: model, path: path, size: node.size, isFolder: true, gone: gone)
             Divider()
             Button("Show in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: model.fullPath(node.path))])
@@ -371,11 +378,11 @@ struct BigFilesView: View {
         // Where it is, from the selected folder.
         let folder = parent(String(file.path.dropFirst(dir.isEmpty ? 0 : dir.count + 1)))
         let gone = !FileManager.default.fileExists(atPath: path)
-        let mark = userPath(path)
-        let marked = model.marks.contains(mark)
+        let target = userPath(path)
+        let staged = model.staging.contains(target) || model.staging.folder(containing: target) != nil
         return HStack(alignment: .firstTextBaseline) {
-            if marked {
-                Image(systemName: "trash.fill").foregroundStyle(Theme.grew).help("Marked for deletion")
+            if staged {
+                Image(systemName: "trash.fill").foregroundStyle(Theme.grew).help("Staged for deletion")
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(name).strikethrough(gone).lineLimit(1).truncationMode(.middle)
@@ -389,8 +396,7 @@ struct BigFilesView: View {
         .contentShape(Rectangle())
         .help(path)
         .contextMenu {
-            Button(marked ? "Unmark for deletion" : "Mark for deletion") { model.toggleMark(mark, size: file.size) }
-                .disabled(gone && !marked)
+            StageButton(model: model, path: target, size: file.size, isFolder: false, gone: gone)
             Divider()
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
                 .disabled(gone)
@@ -402,22 +408,47 @@ struct BigFilesView: View {
     }
 }
 
-/// What's marked for deletion, and the button that acts on it.
-struct MarkedBar: View {
+struct StageButton: View {
     @ObservedObject var model: DiskModel
+    let path: String
+    let size: Int64
+    let isFolder: Bool
+    let gone: Bool
+
+    var body: some View {
+        if model.staging.contains(path) {
+            Button("Unstage") { model.unstage(path) }
+        } else if model.staging.folder(containing: path) != nil {
+            Button("Staged with the folder it’s in") {}.disabled(true)
+        } else if isProtected(path, home: model.home) {
+            Button("Can’t delete this from here") {}.disabled(true)
+        } else {
+            Button("Stage for deletion") { model.stage(path, size: size, isFolder: isFolder) }
+                .disabled(gone)
+        }
+    }
+}
+
+/// What's staged, what deleting it would gain, and the button that does it.
+struct StagedBar: View {
+    @ObservedObject var model: DiskModel
+    let free: Int64
     @State private var reviewing = false
     @State private var confirming = false
 
     var body: some View {
-        let files = model.marks.list
-        let count = "\(files.count) \(files.count == 1 ? "file" : "files")"
-        let size = format(files.reduce(0) { $0 + $1.size })
+        let items = model.staging.list
+        let count = "\(items.count) \(items.count == 1 ? "item" : "items")"
+        let size = format(model.staging.total)
+        let warnings = Set(items.compactMap { deletionWarning($0.path, home: model.home) }).sorted()
         VStack(alignment: .leading, spacing: 4) {
-            if !files.isEmpty {
+            if !items.isEmpty {
                 HStack(spacing: 12) {
-                    Label("\(count) marked for deletion, \(size)", systemImage: "trash").monospacedDigit()
+                    Label("\(count) staged: up to \(size) to gain", systemImage: "trash").monospacedDigit()
+                    Text("Free space \(format(free)) → \(format(free + model.staging.total))")
+                        .foregroundStyle(.secondary).monospacedDigit()
                     Button("Review…") { reviewing = true }
-                        .popover(isPresented: $reviewing) { review(files) }
+                        .popover(isPresented: $reviewing) { review(items) }
                     Spacer()
                     Button("Move to Trash…", role: .destructive) { confirming = true }
                 }
@@ -434,29 +465,35 @@ struct MarkedBar: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .confirmationDialog("Move \(count) (\(size)) to the Trash?", isPresented: $confirming) {
-            Button("Move to Trash", role: .destructive, action: model.trashMarked)
+            Button("Move to Trash", role: .destructive, action: model.trashStaged)
         } message: {
-            Text("The space is freed when you empty the Trash.")
+            let folders = items.filter(\.isFolder).count
+            Text(((folders == 0 ? [] : ["Folders go with everything in them."]) + warnings
+                  + ["The space is freed when you empty the Trash."]).joined(separator: "\n\n"))
         }
     }
 
-    private func review(_ files: [BigFile]) -> some View {
-        List(files, id: \.path) { file in
+    private func review(_ items: [StagedItem]) -> some View {
+        List(items, id: \.path) { item in
             HStack {
+                Image(systemName: item.isFolder ? "folder" : "doc").foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text((file.path as NSString).lastPathComponent).lineLimit(1).truncationMode(.middle)
-                    Text(parent(file.path)).font(.caption).foregroundStyle(.secondary)
-                        .lineLimit(1).truncationMode(.head)
+                    Text((item.path as NSString).lastPathComponent).lineLimit(1).truncationMode(.middle)
+                    Text((item.path as NSString).deletingLastPathComponent).font(.caption)
+                        .foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                    if let warning = deletionWarning(item.path, home: model.home) {
+                        Text(warning).font(.caption).foregroundStyle(Theme.grew)
+                    }
                 }
                 Spacer(minLength: 8)
-                Text(format(file.size)).monospacedDigit()
-                Button { model.unmark(file.path) } label: { Image(systemName: "xmark.circle") }
+                Text(format(item.size)).monospacedDigit()
+                Button { model.unstage(item.path) } label: { Image(systemName: "xmark.circle") }
                     .buttonStyle(.borderless)
-                    .help("Unmark")
+                    .help("Unstage")
             }
-            .help(file.path)
+            .help(item.path)
         }
-        .frame(width: 440, height: 300)
+        .frame(width: 500, height: 320)
     }
 }
 

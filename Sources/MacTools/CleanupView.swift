@@ -13,20 +13,20 @@ struct CleanupView: View {
             VStack(spacing: 10) {
                 Image(systemName: "trash").font(.system(size: 40)).foregroundStyle(.secondary)
                 Text("Nothing cleaned up yet").font(.title3)
-                Text("Files you move to the Trash from the Disk tab are listed here.").foregroundStyle(.secondary)
+                Text("What you move to the Trash from the Disk tab are listed here.").foregroundStyle(.secondary)
                 if let error = model.error { Text(error).foregroundStyle(Theme.grew) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             let calendar = Calendar.current
             let month = calendar.dateInterval(of: .month, for: Date())?.start ?? Date()
-            let days = Dictionary(grouping: log) { calendar.startOfDay(for: $0.date) }
-                .sorted { $0.key > $1.key }
+            // Everything trashed in one go has the same time.
+            let cleanups = Dictionary(grouping: log, by: \.date).sorted { $0.key > $1.key }
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 36) {
-                    Stat(label: "Moved to Trash", value: total(log), detail: files(log.count))
+                    Stat(label: "Moved to Trash", value: total(log), detail: items(log.count))
                     let recent = log.filter { $0.date >= month }
-                    Stat(label: "This month", value: total(recent), detail: files(recent.count))
+                    Stat(label: "This month", value: total(recent), detail: items(recent.count))
                 }
                 .padding(16)
                 Chart(Array(log.enumerated()), id: \.offset) { _, d in
@@ -40,9 +40,9 @@ struct CleanupView: View {
                 .padding([.horizontal, .bottom], 16)
                 Divider()
                 List {
-                    ForEach(days, id: \.key) { day, deletions in
-                        Section("\(day.formatted(.dateTime.weekday().day().month().year())), \(total(deletions))") {
-                            ForEach(Array(deletions.reversed().enumerated()), id: \.offset) { row($0.element) }
+                    ForEach(cleanups, id: \.key) { date, deletions in
+                        Section("\(date.formatted(.dateTime.weekday().day().month().year().hour().minute())): \(items(deletions.count)), \(total(deletions))") {
+                            ForEach(Array(deletions.enumerated()), id: \.offset) { row($0.element) }
                         }
                     }
                 }
@@ -53,7 +53,7 @@ struct CleanupView: View {
 
     private func total(_ log: [Deletion]) -> String { format(log.reduce(0) { $0 + $1.size }) }
 
-    private func files(_ count: Int) -> String { "\(count) \(count == 1 ? "file" : "files")" }
+    private func items(_ count: Int) -> String { "\(count) \(count == 1 ? "item" : "items")" }
 
     /// At least six months, so that one month isn't a single huge bar.
     private func chartStart(_ log: [Deletion], _ month: Date) -> Date {
@@ -66,6 +66,7 @@ struct CleanupView: View {
     private func row(_ d: Deletion) -> some View {
         let trashed = d.trashPath.map { FileManager.default.fileExists(atPath: $0) } ?? false
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: d.isFolder == true ? "folder" : "doc").foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 1) {
                 Text((d.path as NSString).lastPathComponent).lineLimit(1).truncationMode(.middle)
                 Text(parent(d.path)).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)

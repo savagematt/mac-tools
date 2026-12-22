@@ -1,14 +1,17 @@
 import Foundation
 
-/// A file that was moved to the Trash from here.
+/// A file or folder that was moved to the Trash from here.
 public struct Deletion: Codable, Sendable, Equatable {
     public var date: Date
     public var path: String
     public var size: Int64
     /// Where it went, if the system said.
     public var trashPath: String?
+    /// Missing from entries made when only files could be trashed.
+    public var isFolder: Bool?
 
-    public init(date: Date, path: String, size: Int64, trashPath: String?) {
+    public init(date: Date, path: String, size: Int64, trashPath: String?, isFolder: Bool = false) {
+        self.isFolder = isFolder
         self.date = date
         self.path = path
         self.size = size

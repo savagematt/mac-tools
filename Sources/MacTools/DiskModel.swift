@@ -48,8 +48,8 @@ final class DiskModel: ObservableObject {
     /// The bytes we expect this scan to find, for the progress bar.
     @Published private(set) var expected: Int64 = 0
     @Published var error: String?
-    @Published private(set) var marks = Marks()
-    /// Why marked files couldn't be trashed.
+    @Published private(set) var staging = Staging()
+    /// Why staged items couldn't be trashed.
     @Published var trashFailures: [String] = []
     @Published private(set) var deletions: [Deletion] = []
 
@@ -57,7 +57,7 @@ final class DiskModel: ObservableObject {
 
     init(settings: Settings = .current()) {
         self.settings = settings
-        marks = settings.store.loadMarks()
+        staging = settings.store.loadStaging()
         do {
             deletions = try settings.store.loadDeletions()
         } catch {
@@ -95,24 +95,27 @@ final class DiskModel: ObservableObject {
         return path.isEmpty ? latest.root : latest.root + "/" + path
     }
 
-    func toggleMark(_ path: String, size: Int64) {
-        marks.toggle(path, size: size)
-        saveMarks()
+    let home = FileManager.default.homeDirectoryForCurrentUser.path
+
+    func stage(_ path: String, size: Int64, isFolder: Bool) {
+        guard !isProtected(path, home: home) else { return }
+        staging.stage(path, size: size, isFolder: isFolder)
+        saveStaging()
     }
 
-    func unmark(_ path: String) {
-        marks.unmark(path)
-        saveMarks()
+    func unstage(_ path: String) {
+        staging.unstage(path)
+        saveStaging()
     }
 
-    func trashMarked() {
-        let result = marks.trash { url in
+    func trashStaged() {
+        let result = staging.trash { url in
             var went: NSURL?
             try FileManager.default.trashItem(at: url, resultingItemURL: &went)
             return went as URL?
         }
         trashFailures = result.failures
-        saveMarks()
+        saveStaging()
         guard !result.trashed.isEmpty else { return }
         do {
             deletions = try settings.store.addDeletions(result.trashed)
@@ -121,9 +124,9 @@ final class DiskModel: ObservableObject {
         }
     }
 
-    private func saveMarks() {
+    private func saveStaging() {
         do {
-            try settings.store.saveMarks(marks)
+            try settings.store.saveStaging(staging)
         } catch {
             self.error = "\(error)"
         }
