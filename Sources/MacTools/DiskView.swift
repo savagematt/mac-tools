@@ -75,7 +75,7 @@ struct ScanProgressView: View {
                     Text("\(formatDuration(elapsed)) so far" + remaining(elapsed, done))
                 }
                 .monospacedDigit()
-                Text("/" + model.progress.path).lineLimit(1).truncationMode(.middle)
+                Text("/" + [model.rescanning, model.progress.path].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "/")).lineLimit(1).truncationMode(.middle)
             }
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -85,7 +85,7 @@ struct ScanProgressView: View {
     /// From how long the last scan took, or else from the rate so far.
     private func remaining(_ elapsed: Double, _ done: Double) -> String {
         let left: Double
-        if let last = model.latest?.seconds {
+        if model.rescanning == nil, let last = model.lastDuration {
             left = last - elapsed
         } else if done > 0.05 {
             left = elapsed / done - elapsed
@@ -150,8 +150,9 @@ struct Header: View {
                     Stat(label: "Used since \(old.day)", value: signed(d), detail: d > 0 ? "more in use" : "freed")
                 }
                 Stat(label: "Last scan", value: latest.taken.formatted(.dateTime.day().month()),
-                     detail: latest.taken.formatted(date: .omitted, time: .shortened)
-                        + (latest.seconds.map { ", took \(formatDuration($0))" } ?? ""))
+                     detail: latest.basedOn.map { "some folders only; the rest from \($0)" }
+                        ?? latest.taken.formatted(date: .omitted, time: .shortened)
+                            + (latest.seconds.map { ", took \(formatDuration($0))" } ?? ""))
                 Button { showingTimes = true } label: { Image(systemName: "clock.arrow.circlepath") }
                     .buttonStyle(.borderless)
                     .help("How long past scans took")
@@ -287,8 +288,13 @@ struct Row: View {
             Text(percent(node.size, of: parentSize))
                 .monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .trailing)
         }
+        // So that right-clicking the gaps works too.
+        .contentShape(Rectangle())
         .help("\(percent(node.size, of: parentSize)) of the folder it’s in, \(percent(node.size, of: whole)) of everything scanned")
         .contextMenu {
+            Button(node.path.isEmpty ? "Rescan everything" : "Rescan this folder") { model.rescan(node.path) }
+                .disabled(model.scanning)
+            Divider()
             Button("Show in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: model.fullPath(node.path))])
             }

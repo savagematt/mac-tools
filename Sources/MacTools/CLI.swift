@@ -47,7 +47,7 @@ struct CLI {
             let ifDue = args.contains("--if-due")
             args.removeAll { $0 == "--if-due" }
             noMoreArguments()
-            if ifDue && store.days().contains(day(of: Date())) { return }
+            if ifDue && settings.scannedToday() { return }
             let s = try settings.takeSnapshot()
             print("\(s.day): scanned \(format(s.total)) in \(Int(Date().timeIntervalSince(s.taken)))s, "
                 + "\(s.unreadableCount) unreadable")

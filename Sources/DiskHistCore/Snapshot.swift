@@ -14,6 +14,9 @@ public struct Snapshot: Codable, Sendable {
     public var dirs: [String: Int64]
     /// How long the scan took; snapshots from before this was noted lack it.
     public var seconds: Double?
+    /// Set when only some directories were rescanned: the day of the full scan
+    /// that the rest comes from.
+    public var basedOn: String?
 
     public init(day: String, taken: Date, root: String, floor: Int64, total: Int64, volumeSize: Int64,
                 volumeFree: Int64, unreadableCount: Int, unreadable: [String], dirs: [String: Int64]) {
@@ -27,6 +30,35 @@ public struct Snapshot: Codable, Sendable {
         self.unreadableCount = unreadableCount
         self.unreadable = unreadable
         self.dirs = dirs
+    }
+}
+
+extension Snapshot {
+    /// This snapshot with the directory `path` (not the root) as a new scan
+    /// found it, and its parents' sizes adjusted to match. Nil means it's gone.
+    public func replacing(_ path: String, with result: ScanResult?) -> Snapshot {
+        var s = self
+        let prefix = path + "/"
+        func inside(_ p: String) -> Bool { p == path || p.hasPrefix(prefix) }
+        func joined(_ p: String) -> String { p.isEmpty ? path : prefix + p }
+
+        let change = (result?.total ?? 0) - (dirs[path] ?? 0)
+        s.dirs = dirs.filter { !inside($0.key) }
+        for (p, size) in result?.dirs ?? [:] where size >= floor { s.dirs[joined(p)] = size }
+
+        var above = path
+        repeat {
+            above = parent(above)
+            guard let size = s.dirs[above] else { continue }
+            s.dirs[above] = above.isEmpty || size + change >= floor ? size + change : nil
+        } while !above.isEmpty
+        s.total += change
+
+        let found = (result?.unreadable ?? []).map(joined)
+        let kept = unreadable.filter { !inside($0) }
+        s.unreadableCount += found.count - (unreadable.count - kept.count)
+        s.unreadable = Array((kept + found).sorted().prefix(200))
+        return s
     }
 }
 

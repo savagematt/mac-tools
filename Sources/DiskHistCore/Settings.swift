@@ -25,6 +25,45 @@ public struct Settings: Sendable {
                         floor: env["DISKHIST_FLOOR"].flatMap(parseSize) ?? 1_000_000_000)
     }
 
+    /// Whether today already has a full scan.
+    public func scannedToday() -> Bool {
+        let today = day(of: Date())
+        return store.days().contains(today) && (try? store.load(today))?.basedOn == nil
+    }
+
+    /// Scans just one directory and puts the result into the latest snapshot.
+    /// An earlier day's snapshot is left alone, and today's is made from it.
+    @discardableResult
+    public func rescan(_ path: String, progress: ((ScanProgress) -> Void)? = nil) throws -> Snapshot {
+        guard !path.isEmpty, let last = store.days().last else { return try takeSnapshot(progress: progress) }
+        var s = try store.load(last)
+        let full = s.root + "/" + path
+        var info = stat()
+        var result: ScanResult?
+        if lstat(full, &info) == 0 {
+            if info.st_mode & S_IFMT == S_IFDIR {
+                result = try scan(root: full, floor: s.floor, progress: progress)
+                // Don't take a directory we couldn't open for an empty one.
+                if result!.unreadable.contains("") { throw ScanError(description: "Couldn't read \(full)") }
+            }
+        } else if errno != ENOENT {
+            throw ScanError(description: "Couldn't read \(full): \(String(cString: strerror(errno)))")
+        }
+        s = s.replacing(path, with: result)
+
+        let now = Date(), today = day(of: now)
+        if s.day != today {
+            s.basedOn = s.basedOn ?? s.day
+            s.day = today
+            s.taken = now
+            s.seconds = nil
+        }
+        var fs = statfs()
+        if statfs(s.root, &fs) == 0 { s.volumeFree = Int64(fs.f_bavail) * Int64(fs.f_bsize) }
+        try store.save(s)
+        return s
+    }
+
     /// Scans, saves today's snapshot and thins out old ones.
     @discardableResult
     public func takeSnapshot(progress: ((ScanProgress) -> Void)? = nil) throws -> Snapshot {

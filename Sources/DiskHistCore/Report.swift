@@ -40,7 +40,7 @@ public func parseSize(_ text: String) -> Int64? {
     return nil
 }
 
-func parent(_ path: String) -> String {
+public func parent(_ path: String) -> String {
     path.lastIndex(of: "/").map { String(path[..<$0]) } ?? ""
 }
 

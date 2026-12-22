@@ -33,7 +33,8 @@ timeline of the last 24 hours, or time per app by day or month.
 
 Once a day the app records the size of every directory over 1 GB on the Data
 volume. The page shows free space, the tree of directories with what has
-changed, and the selected one's size over time.
+changed, and the selected one's size over time. Right-click a folder to rescan
+just that one.
 
 Sizes are space allocated on disk. Hard links are counted once; APFS clones are
 counted each time. Cloud files that aren't downloaded count as nothing, and

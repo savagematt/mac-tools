@@ -197,3 +197,66 @@ private func snapshot(_ day: String, _ dirs: [String: Int64]) -> Snapshot {
     #expect(percent(5, of: 5) == "100%")
     #expect(percent(0, of: 0) == "0%")
 }
+
+@Test func replacingADirectoryAdjustsItsParents() {
+    var old = snapshot("2026-01-01", ["": 100, "a": 60, "a/b": 40, "a/b/c": 20, "ab": 30])
+    old.floor = 10
+    old.total = 100
+    var found = ScanResult()
+    found.total = 15
+    found.dirs = ["": 15, "d": 12, "tiny": 1]
+    let new = old.replacing("a/b", with: found)
+    #expect(new.dirs == ["": 75, "a": 35, "a/b": 15, "a/b/d": 12, "ab": 30])
+    #expect(new.total == 75)
+
+    let gone = old.replacing("a/b", with: nil)
+    #expect(gone.dirs == ["": 60, "a": 20, "ab": 30])
+}
+
+@Test func rescanningUpdatesTodayButNotEarlierDays() throws {
+    let root = try tempDir(), data = try tempDir()
+    defer {
+        try? FileManager.default.removeItem(at: root)
+        try? FileManager.default.removeItem(at: data)
+    }
+    try write(root.appendingPathComponent("a/b/big"), bytes: 3_000_000)
+    try write(root.appendingPathComponent("other/f"), bytes: 2_000_000)
+    let settings = Settings(root: root.path, store: Store(dir: data), floor: 1_000_000)
+    var first = try settings.takeSnapshot()
+    // Pretend it was taken on an earlier day.
+    try settings.store.remove(first.day)
+    first.day = "2026-01-01"
+    try settings.store.save(first)
+
+    try FileManager.default.removeItem(at: root.appendingPathComponent("a/b/big"))
+    let after = try settings.rescan("a")
+    #expect(after.basedOn == "2026-01-01")
+    #expect(after.dirs["a"] == nil && after.dirs["a/b"] == nil)
+    #expect(after.dirs["other"] == first.dirs["other"])
+    #expect(after.total <= first.total - 3_000_000)
+    #expect(try settings.store.load("2026-01-01").dirs == first.dirs)
+    #expect(!settings.scannedToday())
+
+    try settings.takeSnapshot()
+    #expect(settings.scannedToday())
+    try FileManager.default.removeItem(at: root.appendingPathComponent("other"))
+    let again = try settings.rescan("other")
+    #expect(again.basedOn == nil && again.dirs["other"] == nil)
+    #expect(settings.scannedToday())
+}
+
+@Test func rescanningAnUnreadableDirectoryChangesNothing() throws {
+    let root = try tempDir(), data = try tempDir()
+    let locked = root.appendingPathComponent("locked")
+    defer {
+        chmod(locked.path, 0o755)
+        try? FileManager.default.removeItem(at: root)
+        try? FileManager.default.removeItem(at: data)
+    }
+    try write(locked.appendingPathComponent("f"), bytes: 2_000_000)
+    let settings = Settings(root: root.path, store: Store(dir: data), floor: 1_000_000)
+    let before = try settings.takeSnapshot()
+    chmod(locked.path, 0)
+    #expect(throws: ScanError.self) { try settings.rescan("locked") }
+    #expect(try settings.store.load(before.day).dirs == before.dirs)
+}

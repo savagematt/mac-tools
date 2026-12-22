@@ -40,6 +40,8 @@ final class DiskModel: ObservableObject {
     @Published private(set) var root: Node?
     @Published private(set) var old: Snapshot?
     @Published private(set) var scanning = false
+    /// The one directory being rescanned; nil during a full scan.
+    @Published private(set) var rescanning: String?
     @Published private(set) var progress = ScanProgress()
     @Published private(set) var scanStarted = Date()
     /// The bytes we expect this scan to find, for the progress bar.
@@ -85,12 +87,20 @@ final class DiskModel: ObservableObject {
     /// permission prompts, so it waits for that.
     func scanIfDue() {
         guard UserDefaults.standard.object(forKey: "dailyScans") as? Bool ?? true,
-              !settings.store.days().contains(day(of: Date())), hasFullDiskAccess() else { return }
+              !settings.scannedToday(), hasFullDiskAccess() else { return }
         scanNow()
     }
 
-    func scanNow() {
+    /// How long the last full scan took.
+    var lastDuration: Double? { snapshots.last { $0.seconds != nil }?.seconds }
+
+    func scanNow() { start(nil) }
+
+    func rescan(_ path: String) { start(path.isEmpty ? nil : path) }
+
+    private func start(_ path: String?) {
         guard !scanning else { return }
+        rescanning = path
         scanning = true
         error = nil
         progress = ScanProgress()
@@ -99,20 +109,31 @@ final class DiskModel: ObservableObject {
         // is a bit more than a scan can see.
         var fs = statfs()
         let used = statfs(settings.root, &fs) == 0 ? Int64(fs.f_blocks - fs.f_bavail) * Int64(fs.f_bsize) : 0
-        expected = latest?.total ?? used
+        if let path {
+            expected = latest?.dirs[path] ?? 0
+        } else {
+            expected = latest?.total ?? used
+        }
         let settings = settings
         Task {
             do {
                 _ = try await Task.detached(priority: .utility) {
-                    try settings.takeSnapshot { p in
+                    let report: (ScanProgress) -> Void = { p in
                         Task { @MainActor in self.progress = p }
                     }
+                    if let path { return try settings.rescan(path, progress: report) }
+                    return try settings.takeSnapshot(progress: report)
                 }.value
             } catch {
                 self.error = "\(error)"
             }
             scanning = false
+            rescanning = nil
             reload()
+            // It may have gone, or shrunk out of the list.
+            if let selected = selection, !selected.isEmpty, (latest?.dirs[selected] ?? 0) < minimum {
+                selection = parent(selected)
+            }
         }
     }
 }
