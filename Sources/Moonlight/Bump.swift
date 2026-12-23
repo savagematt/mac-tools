@@ -59,13 +59,19 @@ public func bump(_ system: System, reopen: Bool, progress: (String) -> Void) -> 
 public struct RealSystem: System, Sendable {
     public init() {}
 
-    func run(_ path: String, _ args: [String]) -> (status: Int32, output: String) {
+    /// Anything still going after `timeout` seconds is stopped.
+    func run(_ path: String, _ args: [String], timeout: Double? = nil) -> (status: Int32, output: String) {
         let p = Process(), pipe = Pipe()
         p.executableURL = URL(fileURLWithPath: path)
         p.arguments = args
         p.standardOutput = pipe
+        p.standardInput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice
         guard (try? p.run()) != nil else { return (-1, "") }
+        let pid = p.processIdentifier
+        let stop = DispatchWorkItem { _ = Foundation.kill(pid, SIGKILL) }
+        if let timeout { DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: stop) }
+        defer { stop.cancel() }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
         return (p.terminationStatus, String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))

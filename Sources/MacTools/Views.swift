@@ -1,5 +1,6 @@
 import AppKit
 import DiskHistCore
+import Moonlight
 import SwiftUI
 
 enum Page: String, CaseIterable, Identifiable {
@@ -95,6 +96,8 @@ struct MoonlightView: View {
             VStack(spacing: 28) {
                 RadioSection(model: model)
                 Divider()
+                ConnectionSection(model: model)
+                Divider()
                 bumpSection
             }
             .padding(30)
@@ -180,6 +183,46 @@ struct RadioSection: View {
     }
 }
 
+
+struct ConnectionSection: View {
+    @ObservedObject var model: MoonlightModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Stream stuttering?").font(.title3.weight(.semibold))
+                Spacer()
+                Button("Check connection", action: model.checkConnection).disabled(model.checkStarted != nil)
+            }
+            Text("Takes about \(checkSeconds) seconds, best done while streaming. It pings your router and 1.1.1.1 on the internet.")
+                .font(.callout).foregroundStyle(.secondary)
+            if let started = model.checkStarted {
+                TimelineView(.periodic(from: started, by: 0.5)) { context in
+                    ProgressView(value: min(context.date.timeIntervalSince(started) / Double(checkSeconds), 1))
+                }
+            }
+            if let report = model.report {
+                Text(report.verdict).font(.headline)
+                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
+                    ForEach(report.lines, id: \.label) { line in
+                        GridRow {
+                            Text(line.label).foregroundStyle(.secondary)
+                            HStack(spacing: 5) {
+                                if line.bad { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.grew) }
+                                Text(line.value).monospacedDigit()
+                            }
+                        }
+                    }
+                }
+                ForEach(report.advice, id: \.self) {
+                    Text($0).fixedSize(horizontal: false, vertical: true)
+                }
+                Text("Checked at \(model.reportDate.formatted(date: .omitted, time: .shortened))")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
 
 struct SettingsView: View {
     @ObservedObject var headphones: HeadphonesModel

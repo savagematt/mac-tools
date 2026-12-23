@@ -171,6 +171,25 @@ final class MoonlightModel: ObservableObject {
         }
     }
 
+    /// When the connection check in progress began.
+    @Published private(set) var checkStarted: Date?
+    @Published private(set) var report: Report?
+    @Published private(set) var reportDate = Date()
+
+    func checkConnection() {
+        guard checkStarted == nil else { return }
+        checkStarted = Date()
+        report = nil
+        Task.detached {
+            let result = Moonlight.report(measure(RealSystem()))
+            await MainActor.run {
+                self.report = result
+                self.reportDate = Date()
+                self.checkStarted = nil
+            }
+        }
+    }
+
     func bump() {
         guard !running else { return }
         running = true

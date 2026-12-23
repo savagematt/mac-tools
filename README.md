@@ -64,10 +64,16 @@ as soon as Moonlight is open. That needs a password once, to add
 and `down` without one. "Remove permission" deletes it. This works while
 MacTools is running.
 
+"Check connection" spends about 20 seconds on a stuttering stream: it pings the
+router and `1.1.1.1`, measures what Moonlight is receiving, and notes the Wi-Fi
+signal, the AirDrop radio and any VPN, then says where the trouble seems to be.
+It can't see Moonlight's own count of dropped frames.
+
 ## What is kept
 
 Everything stays on this Mac, in `~/Library/Application Support`, and gets
-sparser with age.
+sparser with age. The only traffic MacTools sends out is the pings to `1.1.1.1`,
+and only when you press "Check connection".
 
 | | 30 days | up to a year | after that |
 |---|---|---|---|
