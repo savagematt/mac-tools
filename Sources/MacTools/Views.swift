@@ -91,6 +91,19 @@ struct MoonlightView: View {
     @ObservedObject var model: MoonlightModel
 
     var body: some View {
+        ScrollView {
+            VStack(spacing: 28) {
+                RadioSection(model: model)
+                Divider()
+                bumpSection
+            }
+            .padding(30)
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var bumpSection: some View {
         VStack(spacing: 14) {
             Image(systemName: "gamecontroller").font(.system(size: 44)).foregroundStyle(.secondary)
             Text("Moonlight hanging on launch?").font(.title2.weight(.semibold))
@@ -113,10 +126,34 @@ struct MoonlightView: View {
             }
             .frame(minHeight: 36)
         }
-        .padding(30)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
+
+struct RadioSection: View {
+    @ObservedObject var model: MoonlightModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("AirDrop radio").font(.title3.weight(.semibold))
+                Spacer()
+                if let up = model.radioUp {
+                    if model.switchingRadio { ProgressView().controlSize(.small) }
+                    Label(up ? "On" : "Off", systemImage: up ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .foregroundStyle(up ? Theme.grew : Theme.shrank)
+                    Button(up ? "Turn off" : "Turn on") { model.setRadio(up: !up) }
+                        .disabled(model.switchingRadio)
+                } else {
+                    Text("Not on this Mac").foregroundStyle(.secondary)
+                }
+            }
+            Text("While on, it causes dropped frames when streaming over Wi-Fi. Turn it off to stream and back on afterwards: AirDrop, and maybe some Handoff features, don’t work while it’s off. macOS can turn it back on by itself. Each change asks for your password.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let failure = model.radioFailure { Text(failure).foregroundStyle(Theme.grew) }
+        }
+    }
+}
+
 
 struct SettingsView: View {
     @ObservedObject var headphones: HeadphonesModel

@@ -54,6 +54,10 @@ For when Moonlight hangs on launch because macOS's game controller service has
 a stuck virtual controller: quits it, restarts the controller services (asking
 for your password) and reopens it.
 
+The page and the menu can also turn the AirDrop radio (`awdl0`) off and on. While
+it's up it causes dropped frames in a stream over Wi-Fi. AirDrop doesn't work
+while it's off, and macOS may turn it back on by itself.
+
 ## What is kept
 
 Everything stays on this Mac, in `~/Library/Application Support`, and gets

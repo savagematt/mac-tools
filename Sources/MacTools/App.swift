@@ -56,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     private func refresh() {
         headphones.refresh()
+        moonlight.refresh()
         let h = headphones.headset
         guard let b = item.button else { return }
         b.image = menuBarIcon(callMode: h?.callMode == true, description: h?.mode ?? "No headphones")
@@ -133,6 +134,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         menu.addItem(.separator())
         action("Bump Moonlight", #selector(bumpMoonlight), enabled: !moonlight.running)
         if let message = moonlight.message { line(message) }
+        if let up = moonlight.radioUp {
+            action(up ? "Turn AirDrop radio off" : "Turn AirDrop radio on", #selector(toggleRadio),
+                   enabled: !moonlight.switchingRadio)
+        }
+        if let message = moonlight.radioFailure { line(message) }
         menu.addItem(.separator())
         action("Open MacTools…", #selector(open))
         menu.addItem(NSMenuItem(title: "Quit MacTools", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
@@ -141,6 +147,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc private func open() { show(navigation.page) }
     @objc private func fix() { headphones.fix() }
     @objc private func toggleGuard() { headphones.guardOn.toggle() }
+    @objc private func toggleRadio() {
+        if let up = moonlight.radioUp { moonlight.setRadio(up: !up) }
+    }
     @objc private func bumpMoonlight() {
         // The window shows how it goes.
         show(.moonlight)

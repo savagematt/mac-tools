@@ -103,6 +103,30 @@ final class MoonlightModel: ObservableObject {
     @Published private(set) var message: String?
     @Published private(set) var ok = true
     @Published var reopen = true
+    /// Nil if this Mac has no AirDrop radio interface.
+    @Published private(set) var radioUp = RealSystem().radioIsUp()
+    @Published private(set) var switchingRadio = false
+    @Published private(set) var radioFailure: String?
+
+    /// macOS can change the radio by itself, so this is polled.
+    func refresh() {
+        let up = RealSystem().radioIsUp()
+        if up != radioUp { radioUp = up }
+    }
+
+    func setRadio(up: Bool) {
+        guard !switchingRadio else { return }
+        switchingRadio = true
+        radioFailure = nil
+        Task.detached {
+            let outcome = setAirDropRadio(RealSystem(), up: up)
+            await MainActor.run {
+                self.switchingRadio = false
+                self.radioFailure = outcome.ok ? nil : outcome.message
+                self.refresh()
+            }
+        }
+    }
 
     func bump() {
         guard !running else { return }

@@ -59,7 +59,7 @@ public func bump(_ system: System, reopen: Bool, progress: (String) -> Void) -> 
 public struct RealSystem: System {
     public init() {}
 
-    private func run(_ path: String, _ args: [String]) -> (status: Int32, output: String) {
+    func run(_ path: String, _ args: [String]) -> (status: Int32, output: String) {
         let p = Process(), pipe = Pipe()
         p.executableURL = URL(fileURLWithPath: path)
         p.arguments = args
