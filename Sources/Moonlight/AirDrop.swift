@@ -40,8 +40,9 @@ extension RealSystem: RadioSystem {
     }
 
     public func setRadio(up: Bool) -> Bool {
+        if setRadioSilently(up: up) { return true }
         // The command is fixed text apart from one of two words.
-        run("/usr/bin/osascript", ["-e", """
+        return run("/usr/bin/osascript", ["-e", """
             do shell script "/sbin/ifconfig awdl0 \(up ? "up" : "down")" \
             with prompt "MacTools wants to turn the AirDrop radio \(up ? "on" : "off")." with administrator privileges
             """]).status == 0

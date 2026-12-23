@@ -108,10 +108,53 @@ final class MoonlightModel: ObservableObject {
     @Published private(set) var switchingRadio = false
     @Published private(set) var radioFailure: String?
 
+    /// Whether the radio can be switched without a password.
+    @Published private(set) var radioRuleInstalled = RealSystem().radioRuleInstalled()
+    /// Zero for never.
+    @Published var offAfterMinutes = UserDefaults.standard.object(forKey: "radioOffAfter") as? Int ?? 10 {
+        didSet { UserDefaults.standard.set(offAfterMinutes, forKey: "radioOffAfter") }
+    }
+    /// When it will be switched off by itself.
+    @Published private(set) var offAt: Date?
+    private var autoOff = AutoOff()
+
     /// macOS can change the radio by itself, so this is polled.
     func refresh() {
         let up = RealSystem().radioIsUp()
         if up != radioUp { radioUp = up }
+        let delay = radioRuleInstalled && offAfterMinutes > 0 ? Double(offAfterMinutes * 60) : nil
+        let streaming = NSWorkspace.shared.runningApplications.contains { $0.localizedName == "Moonlight" }
+        let due = autoOff.isDue(up: up, delay: delay, streaming: streaming, now: Date())
+        let at = delay.flatMap { d in autoOff.upSince.map { $0 + d } }
+        if at != offAt { offAt = at }
+        guard due, !switchingRadio else { return }
+        switchingRadio = true
+        Task.detached {
+            let ok = RealSystem().setRadioSilently(up: false)
+            await MainActor.run {
+                self.switchingRadio = false
+                if !ok {
+                    self.autoOff.failed()
+                    self.radioFailure = "Couldn’t switch the AirDrop radio off by itself. Remove the permission and allow it again."
+                }
+            }
+        }
+    }
+
+    func allowAutoOff(_ allow: Bool) {
+        guard !switchingRadio else { return }
+        switchingRadio = true
+        radioFailure = nil
+        Task.detached {
+            let system = RealSystem()
+            let ok = allow ? system.installRadioRule() : system.removeRadioRule()
+            await MainActor.run {
+                self.switchingRadio = false
+                self.radioRuleInstalled = system.radioRuleInstalled()
+                if !ok { self.radioFailure = "Nothing was changed: no administrator permission." }
+                self.refresh()
+            }
+        }
     }
 
     func setRadio(up: Bool) {

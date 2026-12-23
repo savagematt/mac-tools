@@ -56,7 +56,7 @@ public func bump(_ system: System, reopen: Bool, progress: (String) -> Void) -> 
     return Outcome(ok: true, message: "Moonlight reopened.")
 }
 
-public struct RealSystem: System {
+public struct RealSystem: System, Sendable {
     public init() {}
 
     func run(_ path: String, _ args: [String]) -> (status: Int32, output: String) {

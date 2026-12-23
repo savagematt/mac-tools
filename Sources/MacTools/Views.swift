@@ -147,9 +147,35 @@ struct RadioSection: View {
                     Text("Not on this Mac").foregroundStyle(.secondary)
                 }
             }
-            Text("While on, it causes dropped frames when streaming over Wi-Fi. Turn it off to stream and back on afterwards: AirDrop, and maybe some Handoff features, don’t work while it’s off. macOS can turn it back on by itself. Each change asks for your password.")
+            Text("While on, it causes dropped frames when streaming over Wi-Fi. AirDrop, and maybe some Handoff features, don’t work while it’s off. macOS can turn it back on by itself.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if model.radioUp != nil { automatic }
             if let failure = model.radioFailure { Text(failure).foregroundStyle(Theme.grew) }
+        }
+    }
+
+    @ViewBuilder private var automatic: some View {
+        if model.radioRuleInstalled {
+            HStack {
+                Picker("Switch off after", selection: $model.offAfterMinutes) {
+                    Text("Never").tag(0)
+                    ForEach([5, 10, 30, 60], id: \.self) { Text("\($0) minutes").tag($0) }
+                }
+                .fixedSize()
+                if let at = model.offAt {
+                    Text("Off at \(at.formatted(date: .omitted, time: .shortened))").foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Remove permission") { model.allowAutoOff(false) }.disabled(model.switchingRadio)
+            }
+            if model.offAfterMinutes > 0 {
+                Text("While Moonlight is open it’s switched off straight away.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        } else {
+            Button("Switch it off automatically…") { model.allowAutoOff(true) }.disabled(model.switchingRadio)
+            Text("Asks for your password once, to let your account switch this radio on and off without it from then on. It allows nothing else.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

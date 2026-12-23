@@ -58,6 +58,12 @@ The page and the menu can also turn the AirDrop radio (`awdl0`) off and on. Whil
 it's up it causes dropped frames in a stream over Wi-Fi. AirDrop doesn't work
 while it's off, and macOS may turn it back on by itself.
 
+It can also switch the radio off by itself, after it has been on for a while or
+as soon as Moonlight is open. That needs a password once, to add
+`/etc/sudoers.d/mactools-awdl`, which lets your account run `ifconfig awdl0 up`
+and `down` without one. "Remove permission" deletes it. This works while
+MacTools is running.
+
 ## What is kept
 
 Everything stays on this Mac, in `~/Library/Application Support`, and gets
