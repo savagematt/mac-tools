@@ -48,6 +48,20 @@ Sizes are space allocated on disk. Hard links are counted once; APFS clones are
 counted each time. Cloud files that aren't downloaded count as nothing, and
 stay that way. Other volumes are not scanned.
 
+## Controllers
+
+For Xbox controllers that move between machines. **Forget and re-pair** on a
+named controller, here or in the menu, does what would otherwise take repeated
+clicking in System Settings: it forgets the controller until macOS really has,
+asks you to hold the pair button, then pairs, and starts over if the controller
+doesn't stay connected for five seconds. It gives the controller its name back
+afterwards.
+
+Pair a new controller in System Settings the first time. From then on MacTools
+remembers its name and address, even while it's forgotten. Forgetting and
+renaming use macOS calls that Apple doesn't document, so an update could break
+them.
+
 ## Moonlight
 
 For when Moonlight hangs on launch because macOS's game controller service has
@@ -87,5 +101,5 @@ swift test
 ./build.sh       # build/MacTools.app
 ```
 
-The same program answers `status` and `disk show|scan|history|list` in a
-terminal. Pushing a `v*` tag publishes a release.
+The same program answers `status`, `controllers list|repair <name>` and
+`disk show|scan|history|list` in a terminal. Pushing a `v*` tag publishes a release.

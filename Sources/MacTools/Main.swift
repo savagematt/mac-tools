@@ -7,6 +7,8 @@ enum Main {
         switch args.first {
         case "status":
             printStatus()
+        case "controllers":
+            controllersCommand(Array(args.dropFirst()))
         case "disk":
             args.removeFirst()
             do {

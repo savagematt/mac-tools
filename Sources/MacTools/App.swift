@@ -1,5 +1,6 @@
 // The menu bar item and the window.
 import AppKit
+import Controllers
 import Moonlight
 import SwiftUI
 
@@ -14,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private let headphones = HeadphonesModel()
     private let disk = DiskModel()
     private let moonlight = MoonlightModel()
+    private let controllers = ControllersModel()
 
     func applicationDidFinishLaunching(_ n: Notification) {
         // A second copy would record everything twice.
@@ -31,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         // Hourly, so a Mac that was off or asleep catches up.
         scanTimer = every(3600) { [weak self] in self?.disk.scanIfDue() }
         disk.scanIfDue()
+        controllers.reload()
         // Stay out of the way when macOS starts us at login.
         let event = NSAppleEventManager.shared().currentAppleEvent
         if event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue != keyAELaunchedAsLogInItem {
@@ -68,7 +71,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func show(_ page: Page) {
         navigation.page = page
         if window == nil {
-            let root = RootView(navigation: navigation, headphones: headphones, disk: disk, moonlight: moonlight)
+            let root = RootView(navigation: navigation, headphones: headphones, disk: disk, moonlight: moonlight,
+                                controllers: controllers)
             let w = NSWindow(contentViewController: NSHostingController(rootView: root))
             w.title = "MacTools"
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
@@ -132,6 +136,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if let message = headphones.message { line(message) }
         action("Keep Bluetooth mics off the default input", #selector(toggleGuard)).state = headphones.guardOn ? .on : .off
         menu.addItem(.separator())
+        if !controllers.controllers.isEmpty {
+            let sub = NSMenu()
+            for c in controllers.controllers {
+                let i = NSMenuItem(title: c.name, action: controllers.current == nil ? #selector(repairController(_:)) : nil, keyEquivalent: "")
+                i.target = self
+                i.representedObject = c.address
+                sub.addItem(i)
+            }
+            let i = NSMenuItem(title: "Forget and re-pair controller", action: nil, keyEquivalent: "")
+            i.submenu = sub
+            menu.addItem(i)
+            menu.addItem(.separator())
+        }
         action("Bump Moonlight", #selector(bumpMoonlight), enabled: !moonlight.running)
         if let message = moonlight.message { line(message) }
         if let up = moonlight.radioUp {
@@ -149,6 +166,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc private func toggleGuard() { headphones.guardOn.toggle() }
     @objc private func toggleRadio() {
         if let up = moonlight.radioUp { moonlight.setRadio(up: !up) }
+    }
+    @objc private func repairController(_ sender: NSMenuItem) {
+        guard let c = controllers.controllers.first(where: { $0.address == sender.representedObject as? String }) else { return }
+        // The window says when to press the pair button.
+        show(.controllers)
+        controllers.repair(c)
     }
     @objc private func bumpMoonlight() {
         // The window shows how it goes.

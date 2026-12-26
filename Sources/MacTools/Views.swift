@@ -4,14 +4,15 @@ import Moonlight
 import SwiftUI
 
 enum Page: String, CaseIterable, Identifiable {
-    case headphones = "Headphones", disk = "Disk", cleanup = "Cleanup", moonlight = "Moonlight", settings = "Settings"
+    case headphones = "Headphones", disk = "Disk", cleanup = "Cleanup", controllers = "Controllers", moonlight = "Moonlight", settings = "Settings"
     var id: Self { self }
     var symbol: String {
         switch self {
         case .headphones: "headphones"
         case .disk: "internaldrive"
         case .cleanup: "trash"
-        case .moonlight: "gamecontroller"
+        case .controllers: "gamecontroller"
+        case .moonlight: "moon"
         case .settings: "gearshape"
         }
     }
@@ -26,6 +27,7 @@ struct RootView: View {
     let headphones: HeadphonesModel
     let disk: DiskModel
     let moonlight: MoonlightModel
+    let controllers: ControllersModel
 
     var body: some View {
         NavigationSplitView {
@@ -34,7 +36,8 @@ struct RootView: View {
             }
             .navigationSplitViewColumnWidth(180)
         } detail: {
-            PageView(page: navigation.page, headphones: headphones, disk: disk, moonlight: moonlight)
+            PageView(page: navigation.page, headphones: headphones, disk: disk, moonlight: moonlight,
+                     controllers: controllers)
         }
         .frame(minWidth: 940, minHeight: 620)
     }
@@ -45,12 +48,14 @@ struct PageView: View {
     let headphones: HeadphonesModel
     let disk: DiskModel
     let moonlight: MoonlightModel
+    let controllers: ControllersModel
 
     var body: some View {
         switch page {
         case .headphones: HeadphonesView(model: headphones)
         case .disk: DiskView(model: disk)
         case .cleanup: CleanupView(model: disk)
+        case .controllers: ControllersView(model: controllers)
         case .moonlight: MoonlightView(model: moonlight)
         case .settings: SettingsView(headphones: headphones, disk: disk)
         }

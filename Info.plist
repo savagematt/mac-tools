@@ -11,6 +11,6 @@
 	<key>CFBundleVersion</key><string>1</string>
 	<key>LSMinimumSystemVersion</key><string>14.2</string>
 	<key>LSUIElement</key><true/>
-	<key>NSBluetoothAlwaysUsageDescription</key><string>MacTools reconnects your headphones to bring them out of call mode.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key><string>MacTools reconnects headphones to bring them out of call mode, and re-pairs game controllers.</string>
 </dict>
 </plist>
