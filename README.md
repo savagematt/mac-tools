@@ -102,4 +102,4 @@ swift test
 ```
 
 The same program answers `status`, `controllers list|repair <name>` and
-`disk show|scan|history|list` in a terminal. Pushing a `v*` tag publishes a release.
+`disk show|scan|history|list` in a terminal.
