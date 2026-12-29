@@ -9,34 +9,39 @@ final class SettingsClicker {
     private static let page = URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings")!
 
     /// From macOS 27.3 an app can be allowed to control only chosen apps, and
-    /// AXIsProcessTrusted() doesn't say so. This names the app to ask about. It's
-    /// looked up because older SDKs don't declare it.
-    private static let targetOption: String? = {
-        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "kAXTrustedCheckOptionTargetBundleIdentifier") else { return nil }
-        return symbol.load(as: Unmanaged<CFString>.self).takeUnretainedValue() as String
-    }()
+    /// AXIsProcessTrusted() is true if it's any app at all. These say which to ask
+    /// about. They're looked up because older SDKs don't declare them.
+    private static func constant(_ name: String) -> String? {
+        dlsym(UnsafeMutableRawPointer(bitPattern: -2), name)
+            .map { $0.load(as: Unmanaged<CFString>.self).takeUnretainedValue() as String }
+    }
+    private static let targetOption = constant("kAXTrustedCheckOptionTargetBundleIdentifier")
+    private static let allApps = constant("kAXTrustedCheckTargetAllApplications")
 
-    private static func check(prompt: Bool) -> Bool {
+    private static func check(_ target: String?, prompt: Bool = false) -> Bool {
         var options: [String: Any] = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: prompt]
-        if let targetOption { options[targetOption] = bundle }
+        if let targetOption, let target { options[targetOption] = target }
         return AXIsProcessTrustedWithOptions(options as CFDictionary)
     }
 
     /// To control every app, or just System Settings.
-    static var allowed: Bool { AXIsProcessTrusted() || check(prompt: false) }
+    static var allowed: Bool {
+        guard targetOption != nil else { return AXIsProcessTrusted() }
+        return check(bundle) || (allApps.map { check($0) } ?? false)
+    }
 
-    /// Has macOS ask the user, for System Settings alone where it can.
-    static func askForPermission() { _ = check(prompt: true) }
+    /// Whether the user has to add MacTools to the page's list with +. From macOS
+    /// 27.3 asking shows nothing, and at most puts MacTools in that button's menu.
+    static var addedByHand: Bool { targetOption != nil }
+
+    static func askForPermission() {
+        _ = check(bundle, prompt: true)
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+    }
 
     /// What this macOS calls the page: it was Accessibility before macOS 27.
     static let permissionPage = Bundle(path: "/System/Library/ExtensionKit/Extensions/SecurityPrivacyExtension.appex")?
         .localizedString(forKey: "ACCESSIBILITY", value: "Accessibility", table: nil) ?? "Accessibility"
-
-    /// For when macOS's own dialog doesn't show. If MacTools isn't on the page's
-    /// list it has to be added with +.
-    static func openPermissionPage() {
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
-    }
 
     private let labels: PageLabels = {
         var l = PageLabels()

@@ -315,7 +315,7 @@ final class ControllersModel: ObservableObject {
         log = []
         needsPermission = !SettingsClicker.allowed
         if needsPermission {
-            message = "MacTools needs your permission to control System Settings, which macOS should be asking for now. This carries on by itself once you allow it."
+            message = "MacTools needs your permission to control System Settings, on the page that just opened: \(SettingsClicker.permissionPage). This carries on by itself once you allow it."
             askForPermission()
         }
         let stop = Flag()
@@ -355,7 +355,6 @@ final class ControllersModel: ObservableObject {
     }
 
     func askForPermission() { SettingsClicker.askForPermission() }
-    func openPermissionPage() { SettingsClicker.openPermissionPage() }
 
     /// To drag into the list on the permission page.
     func showApp() { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) }

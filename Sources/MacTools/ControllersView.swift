@@ -70,14 +70,15 @@ struct ControllersView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(message).font(.title3).fixedSize(horizontal: false, vertical: true)
                 if model.needsPermission {
-                    Text("Nothing showing? Press Open settings, then + under the list, and choose MacTools from \(Bundle.main.bundleURL.deletingLastPathComponent().path). Already on? Remove it with − first.")
+                    Text(SettingsClicker.addedByHand
+                         ? "1. Press + under the list, then MacTools under Recently Requested. If it isn't there, press Choose App… and pick it from \(Bundle.main.bundleURL.deletingLastPathComponent().path).\n2. Press Choose Apps, add System Settings, and set it to At Any Time. Not Override System Protections: that allows far more than MacTools needs."
+                         : "Switch on MacTools in the list. If it's already on, remove it with − and add it again with +.")
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer()
             if model.needsPermission { VStack {
-                    Button("Ask again", action: model.askForPermission)
-                    Button("Open settings", action: model.openPermissionPage)
+                    Button("Open settings", action: model.askForPermission)
                     Button("Show MacTools in Finder", action: model.showApp)
                 }
             }
