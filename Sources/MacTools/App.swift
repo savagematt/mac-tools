@@ -83,11 +83,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             window = w
         }
         disk.reload()
+        disk.scanIfDue()
         // A Dock icon and app menu while the window is open.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }
+
+    /// Such as after granting Full Disk Access.
+    func applicationDidBecomeActive(_ n: Notification) { disk.scanIfDue() }
 
     func windowWillClose(_ n: Notification) { NSApp.setActivationPolicy(.accessory) }
 
@@ -157,10 +161,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         if let message = moonlight.radioFailure { line(message) }
         menu.addItem(.separator())
+        if disk.blocked { action("⚠︎ Daily disk scans need Full Disk Access…", #selector(openDisk)) }
         action("Open MacTools…", #selector(open))
         menu.addItem(NSMenuItem(title: "Quit MacTools", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 
+    @objc private func openDisk() { show(.disk) }
     @objc private func open() { show(navigation.page) }
     @objc private func fix() { headphones.fix() }
     @objc private func toggleGuard() { headphones.guardOn.toggle() }

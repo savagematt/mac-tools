@@ -157,10 +157,14 @@ final class DiskModel: ObservableObject {
 
     /// The daily scan. Without Full Disk Access it would set off a string of
     /// permission prompts, so it waits for that.
+    /// Whether a daily scan is due but can't run without Full Disk Access.
+    @Published private(set) var blocked = false
+
     func scanIfDue() {
-        guard UserDefaults.standard.object(forKey: "dailyScans") as? Bool ?? true,
-              !settings.scannedToday(), hasFullDiskAccess() else { return }
-        scanNow()
+        let due = UserDefaults.standard.object(forKey: "dailyScans") as? Bool ?? true && !settings.scannedToday()
+        let access = hasFullDiskAccess()
+        blocked = due && !access
+        if due && access { scanNow() }
     }
 
     /// How long the last full scan took.

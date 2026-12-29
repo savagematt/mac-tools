@@ -13,6 +13,7 @@ struct DiskView: View {
             if let latest = model.latest, let root = model.root {
                 VStack(spacing: 0) {
                     Header(model: model, latest: latest)
+                    if model.blocked { BlockedBanner(last: latest.taken).padding([.horizontal, .bottom], 16) }
                     if model.scanning {
                         ScanProgressView(model: model)
                             .padding([.horizontal, .bottom], 16)
@@ -51,6 +52,23 @@ struct DiskView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+    }
+}
+
+/// Daily scans would otherwise just stop.
+struct BlockedBanner: View {
+    let last: Date
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.grew)
+            Text("No daily scan since \(last.formatted(.dateTime.day().month())): MacTools needs Full Disk Access. If it’s already on in the list, switch it off and on.")
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            Button("Full Disk Access…", action: openFullDiskAccess)
+        }
+        .padding(12)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
     }
 }
 
@@ -235,17 +253,20 @@ struct DirectoryList: View {
     @ObservedObject var model: DiskModel
     let root: Node
     @State private var expansion = Expansion()
+    /// The same in every row, so that bars compare; narrow lists leave room for names.
+    @State private var barWidth: CGFloat = 120
 
     var body: some View {
         ScrollViewReader { scroller in
             List(expansion.rows(root), selection: $model.selection) { row in
                 Row(model: model, node: row.node, depth: row.depth, whole: root.size, parentSize: row.parentSize,
-                    open: row.open) {
+                    open: row.open, barWidth: barWidth) {
                     expansion.toggle(row.id)
                 }
                 .tag(row.id)
             }
             .listStyle(.inset)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = min(120, max(36, ($0 - 440) / 2)) }
             // Up and down are the list's own; these open, close and move between levels.
             .onKeyPress(.rightArrow) { arrow { expansion.right($0, in: root) }; return .handled }
             .onKeyPress(.leftArrow) { arrow { expansion.left($0, in: root) }; return .handled }
@@ -268,6 +289,7 @@ struct Row: View {
     let whole: Int64
     let parentSize: Int64
     let open: Bool
+    let barWidth: CGFloat
     let toggle: () -> Void
 
     var body: some View {
@@ -290,7 +312,7 @@ struct Row: View {
             .padding(.leading, CGFloat(depth) * 16)
             Spacer(minLength: 12)
             lastUse
-            change.frame(width: 110, alignment: .trailing)
+            change.frame(width: 90, alignment: .trailing)
             // The faint bar behind is the parent directory, on the same scale.
             GeometryReader { g in
                 ZStack(alignment: .leading) {
@@ -298,7 +320,7 @@ struct Row: View {
                     bar(Theme.accent, g.size.width, node.size)
                 }
             }
-            .frame(width: 120, height: 8)
+            .frame(width: barWidth, height: 8)
             Text(format(node.size)).monospacedDigit().frame(width: 76, alignment: .trailing)
             Text(percent(node.size, of: parentSize))
                 .monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .trailing)

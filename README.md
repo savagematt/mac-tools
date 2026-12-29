@@ -9,9 +9,15 @@ Double-click **Install.command** (needs Xcode). It builds the app, puts it in
 
 Then, in the app:
 
-- **Settings → Full Disk Access.** Disk scans wait for this. The app is signed
-  ad hoc, so you have to grant it again after each reinstall.
+- **Settings → Full Disk Access.** Daily disk scans wait for this, and the Disk
+  page and menu say so while they do.
 - macOS asks for Bluetooth permission the first time it reconnects headphones.
+
+The first install makes a certificate, "MacTools Local Signing", in your login
+keychain and signs the app with it, so that macOS keeps its permissions across
+reinstalls. macOS may ask for your login password when it's used. If signing
+fails, the app is signed ad hoc, and permissions have to be granted again each
+time.
 
 ## Headphones
 
@@ -67,7 +73,7 @@ sharing it.
 
 macOS lets only its own software forget these controllers, so MacTools presses
 the buttons in System Settings for you. It needs **Privacy & Security →
-Accessibility** for that, given again after each reinstall. It confirms only a
+Accessibility** for that. It confirms only a
 question that names the controller.
 
 Pair a new controller in System Settings the first time. From then on MacTools
