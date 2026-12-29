@@ -70,13 +70,14 @@ struct ControllersView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(message).font(.title3).fixedSize(horizontal: false, vertical: true)
                 if model.needsPermission {
-                    Text("Not in the list? Press + under it and choose MacTools from \(Bundle.main.bundleURL.deletingLastPathComponent().path). Already on? Remove it with − first.")
+                    Text("Nothing showing? Press Open settings, then + under the list, and choose MacTools from \(Bundle.main.bundleURL.deletingLastPathComponent().path). Already on? Remove it with − first.")
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer()
             if model.needsPermission { VStack {
-                    Button("Open settings", action: model.askForPermission)
+                    Button("Ask again", action: model.askForPermission)
+                    Button("Open settings", action: model.openPermissionPage)
                     Button("Show MacTools in Finder", action: model.showApp)
                 }
             }

@@ -74,7 +74,9 @@ sharing it.
 macOS lets only its own software forget these controllers, so MacTools presses
 the buttons in System Settings for you. It needs **Privacy & Security →
 Accessibility** for that, which macOS 27 calls System & App Protection
-Override. If MacTools isn't listed there, add it with **+**. It confirms only a
+Override. MacTools asks for it when you first forget a controller, and from
+macOS 27.3 only for System Settings. If macOS doesn't show the question, add
+MacTools to that list with **+**. It confirms only a
 question that names the controller.
 
 Pair a new controller in System Settings the first time. From then on MacTools

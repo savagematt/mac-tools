@@ -8,16 +8,33 @@ final class SettingsClicker {
     private static let bundle = "com.apple.systempreferences"
     private static let page = URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings")!
 
-    static var allowed: Bool { AXIsProcessTrusted() }
+    /// From macOS 27.3 an app can be allowed to control only chosen apps, and
+    /// AXIsProcessTrusted() doesn't say so. This names the app to ask about. It's
+    /// looked up because older SDKs don't declare it.
+    private static let targetOption: String? = {
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "kAXTrustedCheckOptionTargetBundleIdentifier") else { return nil }
+        return symbol.load(as: Unmanaged<CFString>.self).takeUnretainedValue() as String
+    }()
+
+    private static func check(prompt: Bool) -> Bool {
+        var options: [String: Any] = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: prompt]
+        if let targetOption { options[targetOption] = bundle }
+        return AXIsProcessTrustedWithOptions(options as CFDictionary)
+    }
+
+    /// To control every app, or just System Settings.
+    static var allowed: Bool { AXIsProcessTrusted() || check(prompt: false) }
+
+    /// Has macOS ask the user, for System Settings alone where it can.
+    static func askForPermission() { _ = check(prompt: true) }
 
     /// What this macOS calls the page: it was Accessibility before macOS 27.
     static let permissionPage = Bundle(path: "/System/Library/ExtensionKit/Extensions/SecurityPrivacyExtension.appex")?
         .localizedString(forKey: "ACCESSIBILITY", value: "Accessibility", table: nil) ?? "Accessibility"
 
-    /// Opens the page to allow it on. macOS's own dialog doesn't always show, and
-    /// then MacTools isn't on that page's list and has to be added with +.
-    static func askForPermission() {
-        _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+    /// For when macOS's own dialog doesn't show. If MacTools isn't on the page's
+    /// list it has to be added with +.
+    static func openPermissionPage() {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
     }
 
