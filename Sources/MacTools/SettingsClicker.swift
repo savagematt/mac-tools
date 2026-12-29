@@ -10,9 +10,11 @@ final class SettingsClicker {
 
     static var allowed: Bool { AXIsProcessTrusted() }
 
-    /// Has macOS offer to open the Accessibility settings.
+    /// Opens the page to allow it on. macOS's own dialog often shows only the first
+    /// time, but asking for it is what puts MacTools on that page's list.
     static func askForPermission() {
         _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
     }
 
     private let labels: PageLabels = {

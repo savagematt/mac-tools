@@ -67,8 +67,15 @@ struct ControllersView: View {
                 Image(systemName: model.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                     .foregroundStyle(model.ok ? Theme.shrank : Theme.grew)
             }
-            Text(message).font(.title3).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(message).font(.title3).fixedSize(horizontal: false, vertical: true)
+                if model.needsPermission {
+                    Text("Already on? Select it, remove it with −, then press Open settings and switch it on again.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
             Spacer()
+            if model.needsPermission { Button("Open settings", action: model.askForPermission) }
             if model.current != nil { Button("Stop", action: model.stop) }
         }
         .padding(14)

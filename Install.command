@@ -5,7 +5,8 @@
 set -e
 cd "$(dirname "$0")"
 ./build.sh
-./sign.sh build/MacTools.app || true
+mkdir -p .scratch/logs
+./sign.sh build/MacTools.app 2>&1 | tee .scratch/logs/sign.log
 
 # Stop whatever is running, only once the new app has built.
 pkill -x MacTools 2>/dev/null || true

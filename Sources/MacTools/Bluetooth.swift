@@ -294,6 +294,8 @@ final class ControllersModel: ObservableObject {
     @Published private(set) var message: String?
     @Published private(set) var ok = true
     @Published private(set) var log: [LogLine] = []
+    /// Waiting to be allowed to press buttons in System Settings.
+    @Published private(set) var needsPermission = false
     private var stopFlag = Flag()
 
     func reload() {
@@ -308,14 +310,27 @@ final class ControllersModel: ObservableObject {
 
     func repair(_ controller: Controller) {
         guard current == nil else { return }
-        if !SettingsClicker.allowed { SettingsClicker.askForPermission() }
         current = controller
         message = "Starting…"
         log = []
+        needsPermission = !SettingsClicker.allowed
+        if needsPermission {
+            message = "Switch on MacTools in the Accessibility settings that just opened. This carries on by itself once you have."
+            askForPermission()
+        }
         let stop = Flag()
         stopFlag = stop
         // A thread of its own, as it blocks for minutes.
         Thread.detachNewThread {
+            while !SettingsClicker.allowed && !stop.isSet { Thread.sleep(forTimeInterval: 0.5) }
+            DispatchQueue.main.async {
+                self.needsPermission = false
+                if !stop.isSet { NSApp.activate(ignoringOtherApps: true) }
+            }
+            if stop.isSet {
+                DispatchQueue.main.async { (self.current, self.ok, self.message) = (nil, false, "Stopped.") }
+                return
+            }
             let known = RememberedControllers.update().all
             let file = RunLog(controller)
             let outcome = Controllers.repair(RealControllers(), controller, known: known, cancelled: { stop.isSet }) { event in
@@ -338,6 +353,8 @@ final class ControllersModel: ObservableObject {
             file.finish(outcome)
         }
     }
+
+    func askForPermission() { SettingsClicker.askForPermission() }
 
     func showLogs() {
         try? FileManager.default.createDirectory(at: RunLog.folder, withIntermediateDirectories: true)

@@ -30,16 +30,17 @@ extendedKeyUsage=critical,codeSigning
 CONF
   pass=$(/usr/bin/openssl rand -hex 16) &&
   /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -keyout "$dir/key" -out "$dir/cert" -days 7300 -config "$dir/conf" 2>/dev/null &&
-  /usr/bin/openssl pkcs12 -export -inkey "$dir/key" -in "$dir/cert" -out "$dir/p12" -name "$name" -passout "pass:$pass" &&
+  /usr/bin/openssl pkcs12 -export -inkey "$dir/key" -in "$dir/cert" -out "$dir/identity.p12" -name "$name" -passout "pass:$pass" &&
   # Not extractable, and no program may use it without asking you.
-  security import "$dir/p12" -k "$keychain" -P "$pass" -x >/dev/null
+  security import "$dir/identity.p12" -f pkcs12 -k "$keychain" -P "$pass" -x
 )
 
 id=$(identity)
 if [ -z "$id" ]; then
   echo "Making a signing certificate in your login keychain, called $name"
-  make_identity
+  make_identity || echo "Making it failed" >&2
   id=$(identity)
+  [ -n "$id" ] || { echo "It isn't in the keychain, which has:"; security find-identity -p codesigning "$keychain"; } >&2
 fi
 if [ -n "$id" ]; then
   echo "macOS may ask for your login password so that codesign can use the key"
