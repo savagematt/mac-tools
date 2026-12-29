@@ -29,6 +29,9 @@ fi
 rm -rf "$HOME/Applications/btmic.app" "$HOME/Applications/diskhist.app"
 rm -f "$HOME/.local/bin/diskhist"
 
+# Logs go in this checkout, ignored by git, for working out what to fix.
+defaults write local.mactools logFolder "$PWD/.scratch/logs"
+
 dir="$HOME/Applications"
 [ -d /Applications/MacTools.app ] && dir=/Applications
 mkdir -p "$dir"

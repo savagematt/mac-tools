@@ -8,9 +8,10 @@ struct ControllersView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Controllers").font(.title2.weight(.semibold))
-                Text("When a controller has been used with another machine, re-pairing forgets it here and pairs again, retrying until it stays connected. Have only one controller in pairing mode at a time.")
+                Text("When a controller has been used with another machine, re-pairing forgets it here and pairs again. It keeps retrying until the controller stays connected or you press Stop. Have only one controller in pairing mode at a time.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if let message = model.message { status(message) }
+                if !model.log.isEmpty { log }
                 if model.controllers.isEmpty {
                     Text("No controllers yet. Pair one in System Settings the first time, and it will be listed here from then on.")
                         .foregroundStyle(.secondary)
@@ -25,6 +26,37 @@ struct ControllersView: View {
             .frame(maxWidth: .infinity)
         }
         .onAppear(perform: model.reload)
+    }
+
+    private var log: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Log").font(.headline)
+                Spacer()
+                Button("Show log files", action: model.showLogs).controlSize(.small)
+                Button("Copy log") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(model.log.map(\.line).joined(separator: "\n"), forType: .string)
+                }
+                .controlSize(.small)
+            }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(model.log) { l in
+                            Text(l.line).font(.system(.caption, design: .monospaced))
+                                .fixedSize(horizontal: false, vertical: true).id(l.id)
+                        }
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                }
+                .onChange(of: model.log.count) { _, n in proxy.scrollTo(n - 1, anchor: .bottom) }
+            }
+            .frame(height: 260)
+            .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 8))
+        }
     }
 
     private func status(_ message: String) -> some View {

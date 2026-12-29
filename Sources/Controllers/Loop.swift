@@ -1,0 +1,269 @@
+// Re-pairing as a control loop. macOS's Bluetooth calls often do nothing, or undo
+// themselves later, so no step trusts the one before: each time round it reads
+// the real state, picks the one action that should bring it closer to the goal,
+// and looks again.
+//
+// The goals, in order: the old entry off every list and staying off, then the
+// controller paired and staying connected.
+import Foundation
+
+/// How long the old entry must stay away to count as gone.
+let goneSeconds = 3.0
+/// How long the controller must stay connected to count as working.
+let steadySeconds = 5.0
+/// How long a new pairing gets to become steady.
+let settleSeconds = 15.0
+/// Long, as short scans often miss devices. One that sees the controller ends early.
+let scanSeconds = 12.0
+/// Scans that see only an Xbox controller with an unknown address before using it.
+let unknownScans = 2
+/// Without a sign of the controller, so that it doesn't scan for ever.
+let patienceSeconds = 900.0
+
+/// What is known at one moment: what macOS says, and what has happened so far.
+struct State {
+    var now = 0.0
+    var problem: String?
+    /// The controller's address, and any other that pairing was tried with.
+    var statuses: [String: ControllerStatus] = [:]
+    /// The entry made by the last pairing, as opposed to an old one.
+    var ours: String?
+    var pairedAt = 0.0
+    var pairFailed = false
+    var connectedSince: Double?
+    var askedToConnect = 0.0
+    /// Since when no old entry has been listed.
+    var goneSince: Double?
+    /// In pairing mode, as of the last scan.
+    var visible: Controller?
+    var searchingSince: Double?
+    /// How often in a row each way of forgetting has done nothing.
+    var misses: [Int] = []
+
+    var stale: String? { statuses.filter { $0.key != ours && $0.value.paired }.keys.sorted().first }
+}
+
+enum Action: Equatable {
+    case wait(Double)
+    case forget(String, method: Int)
+    case scan
+    case pair(Controller)
+    case connect(String)
+    case finish(String)
+    case giveUp
+}
+
+func decide(_ s: State) -> (action: Action, why: String) {
+    // The way that has failed least lately.
+    func forget(_ address: String) -> Action {
+        .forget(address, method: s.misses.indices.min { (s.misses[$0], $0) < (s.misses[$1], $1) } ?? 0)
+    }
+
+    if let problem = s.problem { return (.wait(3), problem) }
+
+    if let ours = s.ours {
+        let age = s.now - s.pairedAt
+        if let since = s.connectedSince {
+            return s.now - since >= steadySeconds
+                ? (.finish(ours), "it has stayed connected") : (.wait(1), "connected, seeing if it lasts")
+        }
+        if s.pairFailed { return (forget(ours), "a failed pairing stops the next one from working") }
+        if age >= settleSeconds { return (forget(ours), "it paired but didn’t stay connected") }
+        if s.now - s.askedToConnect >= 5 { return (.connect(ours), "paired but not connected") }
+        return (.wait(1), "paired, waiting for it to connect")
+    }
+
+    if let stale = s.stale { return (forget(stale), "an old entry is listed") }
+    guard let gone = s.goneSince, s.now - gone >= goneSeconds else {
+        return (.wait(1), "no old entry, seeing if it stays away")
+    }
+
+    if let visible = s.visible { return (.pair(visible), "nothing is in the way and it’s in pairing mode") }
+    if let since = s.searchingSince, s.now - since >= patienceSeconds { return (.giveUp, "no sign of it for too long") }
+    return (.scan, "nothing is in the way")
+}
+
+/// Runs until the controller stays connected or `cancelled`. `known` are all the
+/// controllers with names, so that the wrong one isn't used.
+public func repair(_ system: ControllerSystem, _ wanted: Controller, known: [Controller],
+                   cancelled: @escaping () -> Bool, report: @escaping (RepairEvent) -> Void) -> RepairOutcome {
+    if let problem = system.problem() {
+        report(.log(problem))
+        return RepairOutcome(ok: false, message: problem, controller: nil)
+    }
+    var loop = Loop(system: system, wanted: wanted, known: known, report: report)
+    while !cancelled() {
+        loop.observe()
+        if let outcome = loop.act() { return outcome }
+    }
+    return loop.stopped()
+}
+
+private struct Loop {
+    let system: ControllerSystem
+    let wanted: Controller
+    let known: [Controller]
+    let report: (RepairEvent) -> Void
+    var state = State()
+    var cleared = false
+    var unknown = 0
+    var steps = 0, forgets = 0, pairings = 0
+    var lastSeen = "", lastDecision = ""
+
+    init(system: ControllerSystem, wanted: Controller, known: [Controller], report: @escaping (RepairEvent) -> Void) {
+        (self.system, self.wanted, self.known, self.report) = (system, wanted, known, report)
+        state.misses = system.forgetMethods.map { _ in 0 }
+        state.statuses[wanted.address] = ControllerStatus(pairedIn: [], connectedIn: [])
+    }
+
+    func say(_ s: String) { report(.status(s)) }
+    func log(_ s: String) { report(.log(s)) }
+    var ask: String { "Hold the small pair button on top of \(wanted.name) until the Xbox light flashes fast." }
+
+    mutating func observe() {
+        state.problem = system.problem()
+        for address in state.statuses.keys { state.statuses[address] = system.status(address) }
+        state.now = system.now()
+        let seen = state.statuses.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value.text)" }.joined(separator: " | ")
+        if seen != lastSeen { log("State: \(seen)") }
+        lastSeen = seen
+
+        // An old entry that comes back working is as good as a new one.
+        if state.ours == nil, cleared, let s = state.statuses[wanted.address], s.paired, s.connected {
+            log("It came back by itself, connected")
+            (state.ours, state.pairedAt, state.pairFailed) = (wanted.address, state.now, false)
+        }
+        if let ours = state.ours, let s = state.statuses[ours] {
+            if s.paired && s.connected {
+                if state.connectedSince == nil { state.connectedSince = state.now }
+            } else {
+                if let since = state.connectedSince { log(String(format: "Dropped after %.0f seconds", state.now - since)) }
+                state.connectedSince = nil
+            }
+            // The lists can lag behind a good pairing.
+            if !s.paired && (state.pairFailed || state.now - state.pairedAt >= 5) {
+                log("The new pairing is gone")
+                startOver()
+            }
+        }
+
+        if state.stale == nil && state.ours == nil {
+            if state.goneSince == nil { state.goneSince = state.now }
+            if !cleared && state.now - state.goneSince! >= goneSeconds {
+                cleared = true
+                log("Goal 1 reached: no old entry on any list for \(Int(goneSeconds)) seconds")
+            }
+        } else if state.stale != nil {
+            if state.goneSince != nil { log("The old entry came back") }
+            startOver(keepOurs: true)
+        }
+    }
+
+    private mutating func startOver(keepOurs: Bool = false) {
+        if !keepOurs { (state.ours, state.connectedSince) = (nil, nil) }
+        state.goneSince = nil
+        state.visible = nil
+        cleared = false
+    }
+
+    mutating func act() -> RepairOutcome? {
+        let (action, why) = decide(state)
+        steps += 1
+        let decision = "\(describe(action)), as \(why)"
+        // Repeated waiting would swamp the log.
+        if decision != lastDecision || action != .wait(1) { log("Step \(steps): \(decision)") }
+        lastDecision = decision
+
+        switch action {
+        case .wait(let seconds):
+            if state.problem != nil { say("\(why) Waiting for it…") }
+            if state.connectedSince != nil { say("Paired. Checking that it stays connected…") }
+            system.wait(seconds: seconds)
+
+        case .forget(let address, let method):
+            forgets += 1
+            say("Forgetting \(wanted.name), try \(forgets)…")
+            system.forget(address, method: method, log: { log("  " + $0) })
+            for _ in 0..<4 where system.status(address).paired { system.wait(seconds: 0.5) }
+            let worked = !system.status(address).paired
+            state.misses[method] = worked ? 0 : state.misses[method] + 1
+            log(worked ? "  It’s off the lists" : "  Still listed after 2 seconds")
+            if worked || state.ours != address { state.visible = nil }
+            if worked && state.ours == address { startOver() }
+
+        case .scan:
+            if state.searchingSince == nil {
+                state.searchingSince = state.now
+                say(ask)
+            }
+            look(system.scan(for: wanted.address, seconds: scanSeconds))
+
+        case .pair(let target):
+            pairings += 1
+            say("Found it. Pairing, try \(pairings)…")
+            let ok = system.pair(target.address, log: { log("  " + $0) })
+            state.pairFailed = !ok
+            state.ours = target.address
+            state.statuses[target.address] = system.status(target.address)
+            state.pairedAt = system.now()
+            state.askedToConnect = state.pairedAt
+            state.connectedSince = nil
+            state.visible = nil
+            state.searchingSince = nil
+
+        case .connect(let address):
+            state.askedToConnect = state.now
+            system.connect(address, log: { log("  " + $0) })
+
+        case .finish(let address):
+            let named = system.rename(address, to: wanted.name)
+            log(named ? "Named it \(wanted.name)" : "macOS didn’t keep the name \(wanted.name)")
+            return RepairOutcome(ok: true, message: "\(wanted.name) is paired and connected, after \(tally)."
+                + (named ? "" : " macOS lists it under its original name."),
+                controller: Controller(address: address, name: wanted.name))
+
+        case .giveUp:
+            return RepairOutcome(ok: false, message: "Gave up after 15 minutes without seeing \(wanted.name) in pairing mode. It’s forgotten, so just try again.", controller: nil)
+        }
+        return nil
+    }
+
+    private mutating func look(_ found: [Controller]) {
+        log("  Saw: " + (found.isEmpty ? "nothing" : found.map { "\($0.address) “\($0.name)”" }.joined(separator: ", ")))
+        state.visible = found.first { $0.address == wanted.address }
+        if state.visible != nil { return }
+        let xboxes = found.filter { $0.name.localizedCaseInsensitiveContains("xbox") }
+        let strangers = xboxes.filter { x in !known.contains { $0.address == x.address } }
+        unknown = strangers.count == 1 ? unknown + 1 : 0
+        if unknown >= unknownScans {
+            log("  Using the only Xbox controller in sight, though its address is new")
+            state.visible = strangers[0]
+        } else if let other = xboxes.compactMap({ x in known.first { $0.address == x.address } }).first {
+            say("That’s \(other.name) in pairing mode. \(ask)")
+        } else {
+            say(ask)
+        }
+    }
+
+    private func describe(_ action: Action) -> String {
+        switch action {
+        case .wait: "wait"
+        case .forget(let address, let method): "forget \(address) by \(system.forgetMethods[method])"
+        case .scan: "scan"
+        case .pair(let c): "pair with \(c.address)"
+        case .connect(let address): "connect to \(address)"
+        case .finish: "finish"
+        case .giveUp: "give up"
+        }
+    }
+
+    private var tally: String {
+        "\(forgets) \(forgets == 1 ? "try" : "tries") at forgetting and \(pairings) at pairing"
+    }
+
+    func stopped() -> RepairOutcome {
+        let s = system.status(wanted.address)
+        log("Stopped: \(s.text)")
+        return RepairOutcome(ok: false, message: "Stopped after \(tally). \(wanted.name) is \(s.paired ? "still paired" : "forgotten").", controller: nil)
+    }
+}

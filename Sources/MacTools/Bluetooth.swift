@@ -1,5 +1,6 @@
 // Forgetting and pairing with controllers, through IOBluetooth. Forgetting and
 // renaming have no public API, so those calls are checked for before use.
+import AppKit
 import Controllers
 import CoreBluetooth
 import Foundation
@@ -7,17 +8,42 @@ import IOBluetooth
 
 /// Call from a background thread: IOBluetooth is used on the main one, which must
 /// be free to run.
+///
+/// macOS keeps two lists of paired devices, Classic and Low Energy, and Xbox
+/// controllers are usually only on the second. IOBluetooth's own `remove` asks
+/// for the Classic one to be unpaired, so the Low Energy one is asked for directly.
 final class RealControllers: ControllerSystem {
     /// Devices from the last scan. Pairing needs these objects, not new ones.
     private var found: [String: IOBluetoothDevice] = [:]
+    /// Core Bluetooth's names for devices, by address. They outlast the pairing.
+    private var identifiers: [String: UUID] = [:]
 
     private func main<T>(_ work: () -> T) -> T { DispatchQueue.main.sync(execute: work) }
 
-    /// Private, as `blueutil --unpair` uses.
-    private static let removeSelector = NSSelectorFromString("remove")
-    private static let renameSelector = NSSelectorFromString("rename:")
+    private static let remove = NSSelectorFromString("remove")
+    private static let rename = NSSelectorFromString("rename:")
+    private static let unpairPeer = NSSelectorFromString("unpairPeer:")
 
-    static func pairedControllers() -> [Controller] {
+    /// The result of a private getter, or nil where it no longer exists.
+    private static func value(_ object: NSObject?, _ getter: String) -> NSObject? {
+        let selector = NSSelectorFromString(getter)
+        guard let object, object.responds(to: selector) else { return nil }
+        return object.perform(selector)?.takeUnretainedValue() as? NSObject
+    }
+
+    private static var coordinator: NSObject? {
+        guard let c = NSClassFromString("IOBluetoothCoreBluetoothCoordinator") as? NSObject.Type else { return nil }
+        let selector = NSSelectorFromString("sharedInstance")
+        return c.responds(to: selector) ? c.perform(selector)?.takeUnretainedValue() as? NSObject : nil
+    }
+    private static var central: CBCentralManager? { value(coordinator, "centralManager") as? CBCentralManager }
+    private static var agent: NSObject? { value(central, "sharedPairingAgent") }
+
+    private static func lowEnergyPaired() -> [CBPeripheral] {
+        value(agent, "retrievePairedPeers") as? [CBPeripheral] ?? []
+    }
+
+    private static func profile() -> [(device: Controller, gamepad: Bool, connected: Bool)] {
         let p = Process(), out = Pipe()
         p.executableURL = URL(fileURLWithPath: "/usr/sbin/system_profiler")
         p.arguments = ["-json", "SPBluetoothDataType"]
@@ -26,31 +52,71 @@ final class RealControllers: ControllerSystem {
         guard (try? p.run()) != nil else { return [] }
         let data = out.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
-        return parseControllers(data)
+        return parseDevices(data)
     }
+
+    static func pairedControllers() -> [Controller] { profile().filter(\.gamepad).map(\.device) }
 
     func problem() -> String? {
         if [.denied, .restricted].contains(CBManager.authorization) {
             return "MacTools isn’t allowed to use Bluetooth. Allow it in System Settings → Privacy & Security → Bluetooth."
         }
         return main {
-            if IOBluetoothHostController.default()?.powerState != kBluetoothHCIPowerStateON { return "Bluetooth is off." }
-            if !IOBluetoothDevice.instancesRespond(to: Self.removeSelector) {
-                return "This version of macOS doesn’t let apps forget Bluetooth devices."
-            }
-            return nil
+            IOBluetoothHostController.default()?.powerState == kBluetoothHCIPowerStateON ? nil : "Bluetooth is off."
         }
     }
 
     private func paired(_ address: String) -> IOBluetoothDevice? {
-        (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice])?
+        let device = (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice])?
             .first { $0.addressString.map(normalize) == address }
+        if let device { note(device, address) }
+        return device
     }
 
-    func isPaired(_ address: String) -> Bool { main { paired(address) != nil } }
+    private func note(_ device: IOBluetoothDevice, _ address: String) {
+        if let p = Self.value(device, "peripheral") as? CBPeripheral { identifiers[address] = p.identifier }
+    }
 
-    func forget(_ address: String) {
-        main { _ = paired(address)?.perform(Self.removeSelector) }
+    private func lowEnergy(_ address: String) -> CBPeripheral? {
+        guard let id = identifiers[address] else { return nil }
+        return Self.lowEnergyPaired().first { $0.identifier == id }
+    }
+
+    func status(_ address: String) -> ControllerStatus {
+        var s = main { () -> ControllerStatus in
+            var s = ControllerStatus(pairedIn: [], connectedIn: [])
+            if let d = paired(address) {
+                s.pairedIn.append("IOBluetooth")
+                if d.isConnected() { s.connectedIn.append("IOBluetooth") }
+            }
+            if lowEnergy(address) != nil { s.pairedIn.append("the Low Energy list") }
+            return s
+        }
+        if let d = Self.profile().first(where: { $0.device.address == address }) {
+            s.pairedIn.append("System Information")
+            if d.connected { s.connectedIn.append("System Information") }
+        }
+        return s
+    }
+
+    let forgetMethods = ["Low Energy unpair", "IOBluetooth remove"]
+
+    func forget(_ address: String, method: Int, log: (String) -> Void) {
+        log(main {
+            let device = paired(address)
+            if method == 0 {
+                guard let agent = Self.agent, agent.responds(to: Self.unpairPeer) else { return "This macOS has no such call" }
+                guard let p = lowEnergy(address) ?? device.flatMap({ Self.value($0, "peripheral") as? CBPeripheral }) else {
+                    return "No Low Energy entry to unpair"
+                }
+                agent.perform(Self.unpairPeer, with: p)
+                return "Asked to unpair \(p.identifier). macOS gives no answer to this"
+            }
+            guard let device else { return "IOBluetooth doesn’t list it" }
+            guard device.responds(to: Self.remove) else { return "This macOS has no such call" }
+            device.perform(Self.remove)
+            return "Asked to remove it. macOS gives no answer to this"
+        })
     }
 
     func scan(for address: String, seconds: Double) -> [Controller] {
@@ -69,34 +135,45 @@ final class RealControllers: ControllerSystem {
             inquiry?.stop()
             inquiry?.delegate = nil
             found = search.devices
-            return search.devices.map { Controller(address: $0.key, name: $0.value.name ?? "") }
+            for (address, device) in found { note(device, address) }
+            return found.map { Controller(address: $0.key, name: $0.value.name ?? "") }
         }
     }
 
-    func pair(_ address: String) -> String? {
-        guard let device = found[address] else { return "it disappeared" }
+    func pair(_ address: String, log: (String) -> Void) -> Bool {
+        guard let device = found[address] else {
+            log("It disappeared")
+            return false
+        }
         let attempt = Attempt()
         let (pair, status) = main { () -> (IOBluetoothDevicePair?, IOReturn) in
             let p = IOBluetoothDevicePair(device: device)
             p?.delegate = attempt
             return (p, p?.start() ?? kIOReturnError)
         }
-        guard status == kIOReturnSuccess else { return "pairing didn’t start (error \(hex(status)))" }
+        guard status == kIOReturnSuccess else {
+            log("Pairing didn’t start: \(describe(status))")
+            return false
+        }
         let answered = attempt.done.wait(timeout: .now() + 20) == .success
-        if answered && attempt.status == kIOReturnSuccess { return nil }
-        // Go by whether it's paired: the answer can go missing.
-        if !answered && isPaired(address) { return nil }
+        let (steps, result) = main { (attempt.steps, attempt.status) }
+        steps.forEach(log)
+        if answered && result == kIOReturnSuccess { return true }
+        if !answered { log("No answer after 20 seconds") }
         main { pair?.stop() }
-        return answered ? "macOS refused the pairing (error \(hex(attempt.status)))" : "pairing timed out"
+        return false
     }
 
-    private func hex(_ status: IOReturn) -> String { "0x" + String(UInt32(bitPattern: status), radix: 16) }
-
-    func isConnected(_ address: String) -> Bool { main { paired(address)?.isConnected() == true } }
-
-    func connect(_ address: String) {
-        // With a target it doesn't block the main thread.
-        main { _ = paired(address)?.openConnection(connector) }
+    func connect(_ address: String, log: (String) -> Void) {
+        log(main {
+            if let p = lowEnergy(address), let central = Self.central {
+                central.connect(p)
+                return "Asked Core Bluetooth to connect"
+            }
+            guard let d = paired(address) else { return "Nothing to connect to" }
+            // With a target it doesn't block the main thread.
+            return "Asked IOBluetooth to connect: \(describe(d.openConnection(connector)))"
+        })
     }
     private let connector = Connector()
 
@@ -104,8 +181,8 @@ final class RealControllers: ControllerSystem {
         let sent = main { () -> Bool in
             guard let d = paired(address) else { return false }
             if d.name == name { return true }
-            guard d.responds(to: Self.renameSelector) else { return false }
-            d.perform(Self.renameSelector, with: name)
+            guard d.responds(to: Self.rename) else { return false }
+            d.perform(Self.rename, with: name)
             return true
         }
         guard sent else { return false }
@@ -117,6 +194,13 @@ final class RealControllers: ControllerSystem {
     }
 
     func wait(seconds: Double) { Thread.sleep(forTimeInterval: seconds) }
+    func now() -> Double { ProcessInfo.processInfo.systemUptime }
+}
+
+private func describe(_ status: IOReturn) -> String {
+    if status == kIOReturnSuccess { return "OK" }
+    let text = mach_error_string(status).map { String(cString: $0) } ?? "unknown"
+    return "error 0x\(String(UInt32(bitPattern: status), radix: 16)) (\(text))"
 }
 
 private final class Search: NSObject, IOBluetoothDeviceInquiryDelegate {
@@ -135,15 +219,26 @@ private final class Search: NSObject, IOBluetoothDeviceInquiryDelegate {
 private final class Attempt: NSObject, IOBluetoothDevicePairDelegate {
     let done = DispatchSemaphore(value: 0)
     var status: IOReturn = kIOReturnSuccess
+    var steps: [String] = []
+    private let start = Date()
 
-    func devicePairingFinished(_ sender: Any!, error: IOReturn) {
-        status = error
-        done.signal()
-    }
+    private func step(_ s: String) { steps.append(String(format: "%.1f s: ", Date().timeIntervalSince(start)) + s) }
+
+    func devicePairingStarted(_ sender: Any!) { step("pairing started") }
+    func devicePairingConnecting(_ sender: Any!) { step("connecting") }
+    func devicePairingConnected(_ sender: Any!) { step("connected") }
+    func devicePairingPINCodeRequest(_ sender: Any!) { step("it asked for a PIN, which controllers don’t have") }
 
     /// Controllers have no screen, so there is no number to compare.
     func devicePairingUserConfirmationRequest(_ sender: Any!, numericValue: BluetoothNumericValue) {
+        step("confirmed the pairing")
         (sender as? IOBluetoothDevicePair)?.replyUserConfirmation(true)
+    }
+
+    func devicePairingFinished(_ sender: Any!, error: IOReturn) {
+        step("finished: \(describe(error))")
+        status = error
+        done.signal()
     }
 }
 
@@ -184,6 +279,13 @@ final class Flag: @unchecked Sendable {
     func set() { lock.withLock { value = true } }
 }
 
+struct LogLine: Identifiable {
+    let id: Int
+    let date: Date
+    let text: String
+    var line: String { date.formatted(.dateTime.hour().minute().second()) + "  " + text }
+}
+
 @MainActor
 final class ControllersModel: ObservableObject {
     @Published private(set) var controllers = RememberedControllers.load()
@@ -192,6 +294,7 @@ final class ControllersModel: ObservableObject {
     @Published private(set) var current: Controller?
     @Published private(set) var message: String?
     @Published private(set) var ok = true
+    @Published private(set) var log: [LogLine] = []
     private var stopFlag = Flag()
 
     func reload() {
@@ -208,13 +311,22 @@ final class ControllersModel: ObservableObject {
         guard current == nil else { return }
         current = controller
         message = "Starting…"
+        log = []
         let stop = Flag()
         stopFlag = stop
         // A thread of its own, as it blocks for minutes.
         Thread.detachNewThread {
             let known = RememberedControllers.update().all
-            let outcome = Controllers.repair(RealControllers(), controller, known: known, cancelled: { stop.isSet }) { step in
-                DispatchQueue.main.async { self.message = step }
+            let file = RunLog(controller)
+            let outcome = Controllers.repair(RealControllers(), controller, known: known, cancelled: { stop.isSet }) { event in
+                let now = Date()
+                file.add(event)
+                DispatchQueue.main.async {
+                    switch event {
+                    case .status(let s): if !stop.isSet { self.message = s }
+                    case .log(let s): self.log.append(LogLine(id: self.log.count, date: now, text: s))
+                    }
+                }
             }
             if let new = outcome.controller { RememberedControllers.replace(controller, with: new) }
             DispatchQueue.main.async {
@@ -223,7 +335,13 @@ final class ControllersModel: ObservableObject {
                 self.message = outcome.message
                 self.reload()
             }
+            file.finish(outcome)
         }
+    }
+
+    func showLogs() {
+        try? FileManager.default.createDirectory(at: RunLog.folder, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(RunLog.folder)
     }
 
     func stop() {
@@ -249,15 +367,25 @@ func controllersCommand(_ args: [String]) -> Never {
     guard let c = all.first(where: { $0.name.caseInsensitiveCompare(args[1]) == .orderedSame }) else {
         fail("no controller called \(args[1]). There is: \(all.map(\.name).joined(separator: ", "))")
     }
+    // Shown as it happens, even through a pipe.
+    setlinebuf(stdout)
     Thread.detachNewThread {
         var last = ""
+        let file = RunLog(c)
         let outcome = repair(RealControllers(), c, known: all, cancelled: { false }) {
-            if $0 != last { print($0) }
-            last = $0
+            file.add($0)
+            switch $0 {
+            case .status(let s):
+                if s != last { print(s) }
+                last = s
+            case .log(let s): print("    " + LogLine(id: 0, date: Date(), text: s).line)
+            }
         }
         if let new = outcome.controller { RememberedControllers.replace(c, with: new) }
-        if !outcome.ok { fail(outcome.message) }
         print(outcome.message)
+        file.finish(outcome)
+        print("Log: \(file.url.path)")
+        if !outcome.ok { exit(1) }
         exit(0)
     }
     // Not dispatchMain(): IOBluetooth needs the main run loop.

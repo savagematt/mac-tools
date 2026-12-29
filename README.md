@@ -54,11 +54,16 @@ stay that way. Other volumes are not scanned.
 ## Controllers
 
 For Xbox controllers that move between machines. **Forget and re-pair** on a
-named controller, here or in the menu, does what would otherwise take repeated
-clicking in System Settings: it forgets the controller until macOS really has,
-asks you to hold the pair button, then pairs, and starts over if the controller
-doesn't stay connected for five seconds. It gives the controller its name back
-afterwards.
+named controller, here or in the menu, does the repeated clicking that System
+Settings needs. It forgets the controller until it's off every list and stays
+off, asks you to hold the pair button, and pairs until the controller stays
+connected for five seconds. If the old entry comes back it forgets that again.
+It goes on until it works or you press Stop, or after 15 minutes of not seeing
+the controller. Then it gives the controller its name back. A log shows each try
+and what macOS said. Each run is also saved to a file, with what the Bluetooth
+service logged, in `.scratch/logs` of the checkout it was installed from. It
+holds the names and addresses of nearby Bluetooth devices, so read it before
+sharing it.
 
 Pair a new controller in System Settings the first time. From then on MacTools
 remembers its name and address, even while it's forgotten. Forgetting and

@@ -9,142 +9,242 @@ private func original(_ address: String) -> Controller { Controller(address: add
 private final class Fake: ControllerSystem {
     var off = false
     var paired: Set<String> = [blue.address, red.address]
+    /// Which way of forgetting works, and on which go.
+    var workingMethod = 0
     var forgetsNeeded = 1
     var forgets = 0
+    /// How many times a forgotten entry comes back, and how long that takes.
+    var returns = 0
+    var returnDelay = 1.0
+    private var gone: (address: String, at: Double)?
+    var clock = 0.0
     /// What each scan finds; the last one repeats.
     var scans: [[Controller]] = [[original(blue.address)]]
     var scanCount = 0
-    /// What goes wrong in each try at pairing.
-    var pairProblems: [String?] = []
-    var pairCount = 0
-    /// How many of the first pairings connect and then drop.
+    /// How many of the first pairings fail, and then how many connect and drop.
+    var refusals = 0
     var drops = 0
-    var secondsSincePair = 0.0
+    var pairCount = 0
+    private var pairedAt = 0.0
     var keepsNames = true
     var names: [String: String] = [:]
+    let forgetMethods = ["first way", "second way"]
 
-    func problem() -> String? { off ? "Bluetooth is off." : nil }
-    func isPaired(_ a: String) -> Bool { paired.contains(a) }
-    func forget(_ a: String) {
+    /// Off for a minute from this time.
+    var offFrom = Double.infinity
+    func problem() -> String? { off || (offFrom..<offFrom + 60).contains(clock) ? "Bluetooth is off." : nil }
+    func status(_ a: String) -> ControllerStatus {
+        if let g = gone, g.address == a, returns > 0, clock >= g.at + returnDelay {
+            returns -= 1
+            gone = nil
+            paired.insert(a)
+        }
+        let connected = paired.contains(a) && pairCount > refusals && (pairCount > refusals + drops || clock < pairedAt + 3)
+        return ControllerStatus(pairedIn: paired.contains(a) ? ["a list"] : [], connectedIn: connected ? ["a source"] : [])
+    }
+    func forget(_ a: String, method: Int, log: (String) -> Void) {
         forgets += 1
-        if forgets >= forgetsNeeded { paired.remove(a) }
+        if method == workingMethod && forgets >= forgetsNeeded {
+            paired.remove(a)
+            gone = (a, clock)
+        }
     }
     func scan(for a: String, seconds: Double) -> [Controller] {
         defer { scanCount += 1 }
+        clock += seconds
         return scans[min(scanCount, scans.count - 1)]
     }
-    func pair(_ a: String) -> String? {
-        defer { pairCount += 1 }
-        secondsSincePair = 0
+    func pair(_ a: String, log: (String) -> Void) -> Bool {
+        pairCount += 1
+        pairedAt = clock
+        gone = nil
         // A failed try can leave half a pairing behind.
         paired.insert(a)
-        return pairCount < pairProblems.count ? pairProblems[pairCount] : nil
+        if pairCount <= refusals { log("error 5") }
+        return pairCount > refusals
     }
-    func isConnected(_ a: String) -> Bool { pairCount > drops || secondsSincePair < 3 }
-    func connect(_ a: String) {}
+    func connect(_ a: String, log: (String) -> Void) {}
     func rename(_ a: String, to name: String) -> Bool { names[a] = name; return keepsNames }
-    func wait(seconds: Double) { secondsSincePair += seconds }
+    func wait(seconds: Double) { clock += seconds }
+    func now() -> Double { clock }
 
-    func run(_ c: Controller = blue, cancelled: () -> Bool = { false }) -> (RepairOutcome, [String]) {
-        var steps: [String] = []
-        return (repair(self, c, known: [blue, red], cancelled: cancelled) { steps.append($0) }, steps)
+    func run(_ c: Controller = blue, cancelled: @escaping () -> Bool = { false }) -> (outcome: RepairOutcome, status: [String], log: [String]) {
+        var status: [String] = [], log: [String] = []
+        let outcome = repair(self, c, known: [blue, red], cancelled: cancelled) {
+            switch $0 {
+            case .status(let s): status.append(s)
+            case .log(let s): log.append(s)
+            }
+        }
+        return (outcome, status, log)
     }
 }
 
 @Test func forgetsPairsAndPutsTheNameBack() {
     let fake = Fake()
-    let (outcome, _) = fake.run()
-    #expect(outcome == RepairOutcome(ok: true, message: "Blue XBox is paired and connected.", controller: blue))
+    let r = fake.run()
+    #expect(r.outcome.ok)
+    #expect(r.outcome.controller == blue)
     #expect(fake.forgets == 1)
     #expect(fake.names == [blue.address: "Blue XBox"])
     #expect(fake.paired.contains(red.address))
 }
 
-@Test func keepsForgettingUntilItTakes() {
+@Test func keepsForgettingForAsLongAsItTakes() {
     let fake = Fake()
-    fake.forgetsNeeded = 3
-    #expect(fake.run().0.ok)
-    fake.paired = [blue.address]
-    fake.forgets = 0
-    fake.forgetsNeeded = 100
-    #expect(fake.run().0.message.contains("wouldn’t forget"))
+    fake.forgetsNeeded = 60
+    let r = fake.run()
+    #expect(r.outcome.ok)
+    #expect(fake.forgets >= 60)
+    #expect(r.log.contains { $0.contains("Still listed") })
 }
 
-@Test func retriesFailedPairings() {
+@Test func triesEveryWayOfForgetting() {
     let fake = Fake()
-    fake.pairProblems = ["error 1", "error 2"]
+    fake.workingMethod = 1
+    #expect(fake.run().outcome.ok)
+    #expect(fake.forgets == 2)
+}
+
+@Test func forgetsAgainWhenTheOldEntryComesBack() {
+    let soon = Fake()
+    soon.returns = 3
+    let r = soon.run()
+    #expect(r.outcome.ok)
+    #expect(soon.forgets == 4)
+    #expect(r.log.filter { $0 == "The old entry came back" }.count == 3)
+
+    // Only once we're scanning for it.
+    let late = Fake()
+    late.returns = 2
+    late.returnDelay = 8
+    let l = late.run()
+    #expect(l.outcome.ok)
+    #expect(late.forgets == 3)
+    #expect(late.pairCount == 1)
+    #expect(l.log.filter { $0 == "The old entry came back" }.count == 2)
+}
+
+@Test func keepsPairingUntilItStaysConnected() {
+    let fake = Fake()
+    fake.refusals = 20
     fake.drops = 3
-    #expect(fake.run().0.ok)
-    #expect(fake.pairCount == 4)
+    let r = fake.run()
+    #expect(r.outcome.ok)
+    #expect(fake.pairCount == 24)
     // Once to start with, then after each failure.
-    #expect(fake.forgets == 4)
-}
-
-@Test func givesUpAndSaysWhy() {
-    let fake = Fake()
-    fake.pairProblems = Array(repeating: "error 5", count: 20)
-    let (outcome, _) = fake.run()
-    #expect(!outcome.ok)
-    #expect(outcome.message.contains("error 5"))
-    #expect(fake.pairCount == pairTries)
-    #expect(!fake.paired.contains(blue.address))
+    #expect(fake.forgets == 24)
+    #expect(r.log.contains("  error 5"))
+    #expect(r.log.contains { $0.hasPrefix("Dropped after") })
 }
 
 @Test func waitsForPairingMode() {
     let fake = Fake()
     fake.scans = [[], [], [original(blue.address)]]
-    #expect(fake.run().0.ok)
-    fake.scanCount = 0
-    fake.scans = [[]]
-    let (outcome, _) = fake.run()
-    #expect(outcome.message.contains("never showed up"))
-    #expect(fake.scanCount == emptyScans)
+    #expect(fake.run().outcome.ok)
+    let never = Fake()
+    never.scans = [[]]
+    #expect(never.run().outcome.message.contains("Gave up after 15 minutes"))
+    #expect(never.clock >= patienceSeconds)
 }
 
 @Test func doesNotUseAnotherKnownController() {
     let fake = Fake()
     fake.scans = [[original(red.address)]]
-    let (outcome, steps) = fake.run()
-    #expect(!outcome.ok)
+    let r = fake.run()
+    #expect(!r.outcome.ok)
     #expect(fake.pairCount == 0)
-    #expect(steps.contains { $0.hasPrefix("That’s Red XBox") })
+    #expect(r.status.contains { $0.hasPrefix("That’s Red XBox") })
 }
 
 @Test func usesAnUnknownXboxControllerOnlyIfItIsTheOnlyOne() {
     let fake = Fake()
     let stranger = original("0c-35-26-00-00-09")
     fake.scans = [[stranger]]
-    let (outcome, _) = fake.run()
-    #expect(outcome.controller == Controller(address: stranger.address, name: "Blue XBox"))
+    #expect(fake.run().outcome.controller == Controller(address: stranger.address, name: "Blue XBox"))
     #expect(fake.scanCount == unknownScans)
 
     let two = Fake()
     two.scans = [[stranger, original("0c-35-26-00-00-08")]]
-    #expect(!two.run().0.ok)
+    #expect(!two.run().outcome.ok)
     #expect(two.pairCount == 0)
 
     let tv = Fake()
     tv.scans = [[Controller(address: "00-00-00-00-00-07", name: "65\" QLED")]]
-    #expect(!tv.run().0.ok)
+    #expect(!tv.run().outcome.ok)
     #expect(tv.pairCount == 0)
 }
 
-@Test func stopsWhenCancelledAndWhenBluetoothIsOff() {
+@Test func choosesTheNextAction() {
+    func status(_ paired: Bool, _ connected: Bool = false) -> ControllerStatus {
+        ControllerStatus(pairedIn: paired ? ["a list"] : [], connectedIn: connected ? ["a source"] : [])
+    }
+    var s = State(now: 100, statuses: [blue.address: status(true)], misses: [0, 0])
+    #expect(decide(s).action == .forget(blue.address, method: 0))
+    s.misses = [1, 0]
+    #expect(decide(s).action == .forget(blue.address, method: 1))
+    s.misses = [1, 1]
+    #expect(decide(s).action == .forget(blue.address, method: 0))
+
+    s.statuses[blue.address] = status(false)
+    s.goneSince = 98
+    #expect(decide(s).action == .wait(1))
+    s.goneSince = 97
+    #expect(decide(s).action == .scan)
+    s.visible = blue
+    #expect(decide(s).action == .pair(blue))
+
+    s.ours = blue.address
+    s.statuses[blue.address] = status(true)
+    s.pairedAt = 99
+    s.askedToConnect = 99
+    #expect(decide(s).action == .wait(1))
+    s.askedToConnect = 95
+    #expect(decide(s).action == .connect(blue.address))
+    s.pairedAt = 85
+    #expect(decide(s).action == .forget(blue.address, method: 0))
+    s.connectedSince = 96
+    #expect(decide(s).action == .wait(1))
+    s.connectedSince = 95
+    #expect(decide(s).action == .finish(blue.address))
+    s.problem = "Bluetooth is off."
+    #expect(decide(s).action == .wait(3))
+}
+
+@Test func carriesOnWhenBluetoothIsTurnedOffAndOn() {
     let fake = Fake()
-    #expect(fake.run(cancelled: { true }).0.message.hasPrefix("Stopped"))
-    #expect(fake.pairCount == 0)
-    let off = Fake()
-    off.off = true
-    #expect(off.run().0.message == "Bluetooth is off.")
-    #expect(off.forgets == 0)
+    fake.scans = [[], [original(blue.address)]]
+    fake.offFrom = 10
+    let r = fake.run()
+    #expect(r.outcome.ok)
+    #expect(r.status.contains("Bluetooth is off. Waiting for it…"))
+}
+
+@Test func stopsWhenAsked() {
+    let fake = Fake()
+    fake.forgetsNeeded = .max
+    let r = fake.run(cancelled: { fake.forgets >= 30 })
+    #expect(r.outcome.message.hasPrefix("Stopped after 30 tries"))
+    #expect(r.outcome.message.contains("still paired"))
+
+    let pairing = Fake()
+    pairing.refusals = .max
+    #expect(pairing.run(cancelled: { pairing.pairCount >= 10 }).outcome.message.hasPrefix("Stopped"))
+}
+
+@Test func doesNothingWhileBluetoothIsOff() {
+    let fake = Fake()
+    fake.off = true
+    #expect(fake.run().outcome.message == "Bluetooth is off.")
+    #expect(fake.forgets == 0)
 }
 
 @Test func saysWhenTheNameWasNotKept() {
     let fake = Fake()
     fake.keepsNames = false
-    let (outcome, _) = fake.run()
-    #expect(outcome.ok)
-    #expect(outcome.message.contains("original name"))
+    let r = fake.run()
+    #expect(r.outcome.ok)
+    #expect(r.outcome.message.contains("original name"))
 }
 
 @Test func listsOnlyGamepads() {
