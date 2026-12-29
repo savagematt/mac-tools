@@ -11,6 +11,9 @@ struct ControllersView: View {
                 Text("When a controller has been used with another machine, re-pairing forgets it here and pairs again. It keeps retrying until the controller stays connected or you press Stop. Forgetting is done by pressing the buttons in System Settings, so leave its window alone meanwhile. Have only one controller in pairing mode at a time.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if let message = model.message { status(message) }
+                if model.needsPermission && SettingsClicker.addedByHand {
+                    PermissionSteps(page: SettingsClicker.permissionPage, open: model.askForPermission)
+                }
                 if !model.log.isEmpty { log }
                 if model.controllers.isEmpty {
                     Text("No controllers yet. Pair one in System Settings the first time, and it will be listed here from then on.")
@@ -69,19 +72,13 @@ struct ControllersView: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(message).font(.title3).fixedSize(horizontal: false, vertical: true)
-                if model.needsPermission {
-                    Text(SettingsClicker.addedByHand
-                         ? "1. Press + under the list, then MacTools under Recently Requested. If it isn't there, press Choose App… and pick it from \(Bundle.main.bundleURL.deletingLastPathComponent().path).\n2. Press Choose Apps, add System Settings, and set it to At Any Time. Not Override System Protections: that allows far more than MacTools needs."
-                         : "Switch on MacTools in the list. If it's already on, remove it with − and add it again with +.")
+                if model.needsPermission && !SettingsClicker.addedByHand {
+                    Text("Switch on MacTools in the list. If it’s already on, remove it with − and add it again with +.")
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer()
-            if model.needsPermission { VStack {
-                    Button("Open settings", action: model.askForPermission)
-                    Button("Show MacTools in Finder", action: model.showApp)
-                }
-            }
+            if model.needsPermission && !SettingsClicker.addedByHand { Button("Open settings", action: model.askForPermission) }
             if model.current != nil { Button("Stop", action: model.stop) }
         }
         .padding(14)

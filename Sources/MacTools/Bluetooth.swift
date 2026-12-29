@@ -103,7 +103,9 @@ final class RealControllers: ControllerSystem {
     }
 
     func forget(_ address: String, log: (String) -> Void) {
-        guard let name = main({ paired(address)?.name }) else { return log("IOBluetooth doesn’t name it") }
+        // The entry can be on one list and not another.
+        guard let name = main({ paired(address)?.name }) ?? Self.profile().first(where: { $0.device.address == address })?.device.name
+        else { return log("No list gives its name, which is needed to find it in System Settings") }
         _ = settings.forget(name, log: log)
     }
 
@@ -315,8 +317,9 @@ final class ControllersModel: ObservableObject {
         log = []
         needsPermission = !SettingsClicker.allowed
         if needsPermission {
-            message = "MacTools needs your permission to control System Settings, on the page that just opened: \(SettingsClicker.permissionPage). This carries on by itself once you allow it."
-            askForPermission()
+            message = "Waiting for your permission to control System Settings"
+            // Opening the page now would cover the steps to follow there.
+            if !SettingsClicker.addedByHand { askForPermission() }
         }
         let stop = Flag()
         stopFlag = stop
@@ -338,7 +341,10 @@ final class ControllersModel: ObservableObject {
                 file.add(event)
                 DispatchQueue.main.async {
                     switch event {
-                    case .status(let s): if !stop.isSet { self.message = s }
+                    case .status(let s):
+                        if !stop.isSet { self.message = s }
+                        // It can be taken away half way.
+                        self.needsPermission = !SettingsClicker.allowed
                     case .log(let s): self.log.append(LogLine(id: self.log.count, date: now, text: s))
                     }
                 }
@@ -355,9 +361,6 @@ final class ControllersModel: ObservableObject {
     }
 
     func askForPermission() { SettingsClicker.askForPermission() }
-
-    /// To drag into the list on the permission page.
-    func showApp() { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) }
 
     func showLogs() {
         try? FileManager.default.createDirectory(at: RunLog.folder, withIntermediateDirectories: true)

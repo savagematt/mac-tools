@@ -9,7 +9,7 @@ FLAGS="-c release --arch arm64 --arch x86_64 $SWIFTFLAGS"
 swift build $FLAGS
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp Resources/AppIcon.icns "$APP/Contents/Resources/"
+cp Resources/AppIcon.icns Resources/*.png "$APP/Contents/Resources/"
 cp "$(swift build $FLAGS --show-bin-path)/MacTools" "$APP/Contents/MacOS/"
 cp Info.plist "$APP/Contents/"
 if [ -n "$VERSION" ]; then

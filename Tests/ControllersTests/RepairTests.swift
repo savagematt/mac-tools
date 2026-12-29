@@ -234,10 +234,12 @@ private final class Fake: ControllerSystem {
     #expect(pairing.run(cancelled: { pairing.pairCount >= 10 }).outcome.message.hasPrefix("Stopped"))
 }
 
-@Test func doesNothingWhileBluetoothIsOff() {
+@Test func waitsWhileBluetoothIsOff() {
     let fake = Fake()
     fake.off = true
-    #expect(fake.run().outcome.message == "Bluetooth is off.")
+    let r = fake.run(cancelled: { fake.clock > 60 })
+    #expect(r.status.contains("Bluetooth is off. Waiting for it…"))
+    #expect(!r.outcome.ok)
     #expect(fake.forgets == 0)
 }
 

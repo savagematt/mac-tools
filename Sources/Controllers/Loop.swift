@@ -86,10 +86,6 @@ func decide(_ s: State) -> (action: Action, why: String) {
 /// controllers with names, so that the wrong one isn't used.
 public func repair(_ system: ControllerSystem, _ wanted: Controller, known: [Controller],
                    cancelled: @escaping () -> Bool, report: @escaping (RepairEvent) -> Void) -> RepairOutcome {
-    if let problem = system.problem() {
-        report(.log(problem))
-        return RepairOutcome(ok: false, message: problem, controller: nil)
-    }
     var loop = Loop(system: system, wanted: wanted, known: known, report: report)
     while !cancelled() {
         loop.observe()

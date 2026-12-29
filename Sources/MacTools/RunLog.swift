@@ -31,6 +31,7 @@ final class RunLog {
         }
         write("macOS \(ProcessInfo.processInfo.operatingSystemVersionString), MacTools built \(built.map { "\($0)" } ?? "?")")
         write("Started \(start), \(controller.name) \(controller.address)")
+        write("Allowed to control: \(SettingsClicker.access)")
         Self.removeOld()
     }
 

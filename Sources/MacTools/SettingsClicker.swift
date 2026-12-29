@@ -34,6 +34,11 @@ final class SettingsClicker {
     /// 27.3 asking shows nothing, and at most puts MacTools in that button's menu.
     static var addedByHand: Bool { targetOption != nil }
 
+    /// For the log.
+    static var access: String {
+        "any app \(AXIsProcessTrusted()), System Settings \(check(bundle)), every app \(allApps.map { "\(check($0))" } ?? "?")"
+    }
+
     static func askForPermission() {
         _ = check(bundle, prompt: true)
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
@@ -105,29 +110,72 @@ final class SettingsClicker {
                 // The page can still be loading.
                 if missing < 2 { continue }
                 log("Settings: \(why)")
+                restart = true
                 describe(items, log)
                 return false
             }
             Thread.sleep(forTimeInterval: 0.25)
         }
         log("Settings: gave up after 60 looks at the page")
+        restart = true
         return false
     }
 
+    /// Whether the last try got nowhere although the page was open.
+    private var restart = false
+
+    private func running() -> NSRunningApplication? {
+        DispatchQueue.main.sync { NSRunningApplication.runningApplications(withBundleIdentifier: Self.bundle).first { !$0.isTerminated } }
+    }
+
+    /// Looks, takes the step that should help, and looks again until on the page.
     private func open(_ log: (String) -> Void) -> AXUIElement? {
-        func running() -> NSRunningApplication? {
-            DispatchQueue.main.sync { NSRunningApplication.runningApplications(withBundleIdentifier: Self.bundle).first }
+        var tried: [OpenStep] = []
+        func look() -> (SettingsState, NSRunningApplication?, AXUIElement?) {
+            let app = running(), e = app.map { AXUIElementCreateApplication($0.processIdentifier) }
+            return (SettingsState(allowed: Self.allowed, running: app != nil, onPage: e.map(onPage) ?? false), app, e)
         }
-        if let app = running(), case let e = AXUIElementCreateApplication(app.processIdentifier), onPage(e) { return e }
-        log("Settings: opening the Bluetooth page")
-        DispatchQueue.main.sync { _ = NSWorkspace.shared.open(Self.page) }
-        for _ in 0..<40 {
-            Thread.sleep(forTimeInterval: 0.25)
-            if let app = running(), case let e = AXUIElementCreateApplication(app.processIdentifier), onPage(e) { return e }
+        for _ in 0..<10 {
+            let (state, app, element) = look()
+            if app == nil { (tried, restart) = ([], false) }
+            let step = openStep(state, tried: tried, restart: restart)
+            tried.append(step)
+            switch step {
+            case .ready: return element
+            case .notAllowed:
+                log("Settings: not allowed to control it. Allowed: \(Self.access)")
+                return nil
+            case .openPage:
+                log("Settings: opening the Bluetooth page")
+                DispatchQueue.main.sync { _ = NSWorkspace.shared.open(Self.page) }
+            case .quit:
+                // What it was stuck on.
+                if let element { explain(element, log) }
+                log("Settings: quitting it, to start afresh")
+                app?.terminate()
+            case .forceQuit:
+                log("Settings: it didn’t quit, so forcing it to")
+                app?.forceTerminate()
+            }
+            // Starting up takes longer than changing page.
+            for _ in 0..<(state.running ? 16 : 32) {
+                Thread.sleep(forTimeInterval: 0.25)
+                let now = look().0
+                if step == .openPage ? now.onPage : !now.running { break }
+            }
         }
-        log("Settings: the Bluetooth page didn’t open within 10 seconds")
-        if let app = running() { describe(read(AXUIElementCreateApplication(app.processIdentifier)).items, log) }
+        log("Settings: couldn’t get to the Bluetooth page")
+        if let e = look().2 { explain(e, log) }
         return nil
+    }
+
+    private func explain(_ e: AXUIElement, _ log: (String) -> Void) {
+        var v: CFTypeRef?
+        let error = AXUIElementCopyAttributeValue(e, kAXWindowsAttribute as CFString, &v)
+        let titles = (v as? [AXUIElement] ?? []).map { value($0, kAXTitleAttribute) as? String ?? "?" }
+        log("  Allowed to control: \(Self.access)")
+        log("  Asking for its windows: error \(error.rawValue), titles \(titles), looking for \(pageTitle)")
+        describe(read(e).items, log)
     }
 
     private func onPage(_ app: AXUIElement) -> Bool {
