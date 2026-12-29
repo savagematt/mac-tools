@@ -102,13 +102,13 @@ struct Listener {
     let app: String
     var mics: [String]
     var bluetooth: Bool
+    /// The program recording, which may be a helper inside the app.
+    var path: String?
 }
 
 /// The app a process belongs to: helpers inside Foo.app count as Foo.
 func appName(_ pid: pid_t) -> String {
-    var buf = [CChar](repeating: 0, count: 4096)
-    guard proc_pidpath(pid, &buf, UInt32(buf.count)) > 0 else { return "pid \(pid)" }
-    let path = String(cString: buf)
+    guard let path = executablePath(pid) else { return "pid \(pid)" }
     if let r = path.range(of: ".app/") {
         return (String(path[..<r.lowerBound]) as NSString).lastPathComponent
     }
@@ -118,9 +118,9 @@ func appName(_ pid: pid_t) -> String {
 func micListeners() -> [Listener] {
     var byApp: [String: Listener] = [:], order: [String] = []
     for p in ids(sys, kAudioHardwarePropertyProcessObjectList) where u32(p, kAudioProcessPropertyIsRunningInput) != 0 {
-        let app = appName(pid_t(bitPattern: u32(p, kAudioProcessPropertyPID)))
+        let pid = pid_t(bitPattern: u32(p, kAudioProcessPropertyPID)), app = appName(pid)
         let devs = ids(p, kAudioProcessPropertyDevices, inputScope)
-        var l = byApp[app] ?? { order.append(app); return Listener(app: app, mics: [], bluetooth: false) }()
+        var l = byApp[app] ?? { order.append(app); return Listener(app: app, mics: [], bluetooth: false, path: executablePath(pid)) }()
         for d in devs where !l.mics.contains(name(d)) { l.mics.append(name(d)) }
         l.bluetooth = l.bluetooth || devs.contains(where: isBluetooth)
         byApp[app] = l

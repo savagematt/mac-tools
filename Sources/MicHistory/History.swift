@@ -77,6 +77,8 @@ public struct History: Codable, Sendable {
     public var months: [Total] = []
     /// Every app seen, in the order first seen, so each keeps its colour.
     public var apps: [String] = []
+    /// The program last seen recording under each name. Optional, as older files lack it.
+    public var paths: [String: String]?
     /// When recording first began.
     public var since: Date?
 
@@ -84,7 +86,7 @@ public struct History: Codable, Sendable {
     private var open: [String: Date] = [:]
     private var lastSeen: Date?
 
-    enum CodingKeys: String, CodingKey { case spans, days, months, apps, since }
+    enum CodingKeys: String, CodingKey { case spans, days, months, apps, paths, since }
 
     public init() {}
 

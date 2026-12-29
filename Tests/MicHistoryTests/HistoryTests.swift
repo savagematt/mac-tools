@@ -77,3 +77,12 @@ private let zoom = Span(app: "zoom", start: .distantPast, end: .distantPast, mic
     #expect(left.count == 1 && left[0].contains("unreadable"), "junk is kept aside")
     try? FileManager.default.removeItem(at: file.url.deletingLastPathComponent())
 }
+
+@Test func readsHistoryFromBeforePathsWereKept() throws {
+    let old = #"{"spans":[],"days":[],"months":[],"apps":["Zoom"]}"#
+    var h = try JSONDecoder().decode(History.self, from: Data(old.utf8))
+    #expect(h.apps == ["Zoom"])
+    #expect(h.paths == nil)
+    h.paths = ["Zoom": "/Applications/zoom.us.app/Contents/MacOS/zoom.us"]
+    #expect(try JSONDecoder().decode(History.self, from: JSONEncoder().encode(h)).paths == h.paths)
+}

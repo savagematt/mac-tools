@@ -26,7 +26,10 @@ unless an app is recording from them. **Keep Bluetooth mics off the default
 input** stops it happening; apps with their own mic setting can still choose
 the headphone mic.
 
-The page has a log of which app used a mic and when. It also shows a
+The page has a log of which app used a mic and when. The ⓘ beside an app shows
+its program file, with its dates and who signed it, and its processes, and can
+search the web for it. "No mic reported" often means the app was reading the
+sound the Mac was playing: macOS counts that as recording too. It also shows a
 timeline of the last 24 hours, or time per app by day or month.
 
 ## Disk
@@ -87,7 +90,8 @@ It can't see Moonlight's own count of dropped frames.
 
 Everything stays on this Mac, in `~/Library/Application Support`, and gets
 sparser with age. The only traffic MacTools sends out is the pings to `1.1.1.1`,
-and only when you press "Check connection".
+and only when you press "Check connection". Searching for an app opens Google in
+your browser with its name.
 
 | | 30 days | up to a year | after that |
 |---|---|---|---|

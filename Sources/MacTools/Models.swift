@@ -78,6 +78,7 @@ final class HeadphonesModel: ObservableObject {
         var active = listeners.map { Span(app: $0.app, start: now, end: now, mics: $0.mics, headset: $0.bluetooth) }
         if headset?.callMode == true { active.append(Span(app: callModeKey, start: now, end: now)) }
         let changed = recording.record(active, at: now)
+        for l in listeners { if let path = l.path { recording.paths = (recording.paths ?? [:]).merging([l.app: path]) { $1 } } }
         if changed || now.timeIntervalSince(saved) >= 60 {
             recording.compact(now: now)
             save()

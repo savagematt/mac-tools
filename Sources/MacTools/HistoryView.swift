@@ -116,7 +116,8 @@ private struct LogView: View {
                 .monospacedDigit().foregroundStyle(.secondary).frame(width: 180, alignment: .leading)
             Swatch(color: HistoryView.color(s.app, history))
             Text(s.app)
-            Text(s.mics.joined(separator: ", ")).foregroundStyle(.secondary).lineLimit(1)
+            AppInfoButton(app: s.app, path: history.paths?[s.app])
+            Text(s.mics.isEmpty ? "no mic reported" : s.mics.joined(separator: ", ")).foregroundStyle(.secondary).lineLimit(1)
             if s.headset {
                 Label("headphone mic", systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
             }
