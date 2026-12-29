@@ -10,8 +10,12 @@ final class SettingsClicker {
 
     static var allowed: Bool { AXIsProcessTrusted() }
 
-    /// Opens the page to allow it on. macOS's own dialog often shows only the first
-    /// time, but asking for it is what puts MacTools on that page's list.
+    /// What this macOS calls the page: it was Accessibility before macOS 27.
+    static let permissionPage = Bundle(path: "/System/Library/ExtensionKit/Extensions/SecurityPrivacyExtension.appex")?
+        .localizedString(forKey: "ACCESSIBILITY", value: "Accessibility", table: nil) ?? "Accessibility"
+
+    /// Opens the page to allow it on. macOS's own dialog doesn't always show, and
+    /// then MacTools isn't on that page's list and has to be added with +.
     static func askForPermission() {
         _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)

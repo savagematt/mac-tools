@@ -62,7 +62,7 @@ final class RealControllers: ControllerSystem {
             return "MacTools isn’t allowed to use Bluetooth. Allow it in System Settings → Privacy & Security → Bluetooth."
         }
         if !SettingsClicker.allowed {
-            return "MacTools needs permission to press Forget in System Settings for you. Allow it in Privacy & Security → Accessibility."
+            return "MacTools needs permission to press Forget in System Settings for you. Allow it in Privacy & Security → \(SettingsClicker.permissionPage)."
         }
         return main {
             IOBluetoothHostController.default()?.powerState == kBluetoothHCIPowerStateON ? nil : "Bluetooth is off."
@@ -315,7 +315,7 @@ final class ControllersModel: ObservableObject {
         log = []
         needsPermission = !SettingsClicker.allowed
         if needsPermission {
-            message = "Switch on MacTools in the Accessibility settings that just opened. This carries on by itself once you have."
+            message = "Allow MacTools on the page that just opened, \(SettingsClicker.permissionPage). This carries on by itself once you have."
             askForPermission()
         }
         let stop = Flag()
@@ -355,6 +355,9 @@ final class ControllersModel: ObservableObject {
     }
 
     func askForPermission() { SettingsClicker.askForPermission() }
+
+    /// To drag into the list on the permission page.
+    func showApp() { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) }
 
     func showLogs() {
         try? FileManager.default.createDirectory(at: RunLog.folder, withIntermediateDirectories: true)
