@@ -62,6 +62,7 @@ final class RealControllers: ControllerSystem {
             return "MacTools isn’t allowed to use Bluetooth. Allow it in System Settings → Privacy & Security → Bluetooth."
         }
         if !SettingsClicker.allowed {
+            if SettingsClicker.pageHidden { return "MacTools can open the Bluetooth page, but needs permission to see what’s on it." }
             return "MacTools needs permission to press Forget in System Settings for you. Allow it in Privacy & Security → \(SettingsClicker.permissionPage)."
         }
         return main {
@@ -317,7 +318,7 @@ final class ControllersModel: ObservableObject {
         log = []
         needsPermission = !SettingsClicker.allowed
         if needsPermission {
-            message = "Waiting for your permission to control System Settings"
+            message = SettingsClicker.pageHidden ? "Waiting for one more permission" : "Waiting for your permission to control System Settings"
             // Opening the page now would cover the steps to follow there.
             if !SettingsClicker.addedByHand { askForPermission() }
         }

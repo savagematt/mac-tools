@@ -40,3 +40,9 @@ private let list = [
     #expect(connectStep(list, name: "Xbox Wireless Controller", labels: labels) == .connect(6))
     #expect(connectStep(list, name: "Blue XBox", labels: labels) == .missing("Blue XBox has no Connect button"))
 }
+
+@Test func forgetsFromTheRightClickMenu() {
+    #expect(forgetStep(list, name: "Red XBox", labels: labels, byMenu: true) == .menu(3))
+    let menu = list + [item("AXMenuItem", "Connect"), item("AXMenuItem", "Forget…")]
+    #expect(forgetStep(menu, name: "Red XBox", labels: labels, byMenu: true) == .choose(8))
+}

@@ -4,34 +4,61 @@ import SwiftUI
 
 struct PermissionSteps: View {
     let page: String
+    /// The path of a part of System Settings still to be allowed, once the rest is.
+    var extra: String?
     let open: () -> Void
     var picture: (String) -> NSImage? = { Bundle.main.image(forResource: $0) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            step(1, "Open **\(page)** in System Settings.") {
-                Button("Open the page", action: open)
-            }
-            step(2, "Press **+** at the bottom of the list. In the menu, under **Recently Requested**, choose **MacTools**.") {
-                image("permission-list")
-                note("Not in the menu? Press **Choose App…** and pick MacTools from your Applications folder.")
-            }
-            step(3, "Press **Choose Apps**.") {
-                Label("Don’t press **Override System Protections**. It gives MacTools your whole Mac, which it doesn’t need. If you see a red warning sign, press Cancel and go back to step 2.",
-                      systemImage: "exclamationmark.octagon.fill")
-                    .foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
-            }
-            step(4, "Press the **+** in this window, and choose **System Settings**.") {
-                image("permission-apps")
-                note("It’s in the Applications folder. No other app is needed.")
-            }
-            step(5, "Set the menu beside System Settings to **At Any Time**, then press **Done**.") {
-                note("MacTools notices and carries on by itself.")
-            }
+            if let extra { extraSteps(extra) } else { firstSteps }
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    @ViewBuilder private var firstSteps: some View {
+        step(1, "Open **\(page)** in System Settings.") {
+            Button("Open the page", action: open)
+        }
+        step(2, "Press **+** at the bottom of the list. In the menu, under **Recently Requested**, choose **MacTools**.") {
+            image("permission-list")
+            note("Not in the menu? Press **Choose App…** and pick MacTools from your Applications folder.")
+        }
+        step(3, "Press **Choose Apps**.") {
+            Label("Don’t press **Override System Protections**. It gives MacTools your whole Mac, which it doesn’t need. If you see a red warning sign, press Cancel and go back to step 2.",
+                  systemImage: "exclamationmark.octagon.fill")
+                .foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+        }
+        step(4, "Press the **+** in this window, and choose **System Settings**.") {
+            image("permission-apps")
+            note("It’s in the Applications folder. No other app is needed.")
+        }
+        step(5, "Set the menu beside System Settings to **At Any Time**, then press **Done**.") {
+            note("MacTools notices and carries on by itself.")
+        }
+    }
+
+    @ViewBuilder private func extraSteps(_ path: String) -> some View {
+        Text("System Settings is allowed. The list of devices in it is a program of its own, and macOS wants that allowed too.")
+            .fixedSize(horizontal: false, vertical: true)
+        step(1, "Open **\(page)**, and click the **ⓘ** beside MacTools.") {
+            Button("Open the page", action: open)
+        }
+        step(2, "Copy this path.") {
+            Text(path).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+            Button("Copy path") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(path, forType: .string)
+            }
+        }
+        step(3, "Press **+**. In the window to choose an app, press **⌘⇧G**, paste the path, press **Return**, then **Open**.") {
+            image("permission-apps")
+        }
+        step(4, "Set the menu beside it to **At Any Time**, then press **Done**.") {
+            note("MacTools notices and carries on by itself.")
+        }
     }
 
     private func step(_ n: Int, _ text: LocalizedStringKey, @ViewBuilder _ more: () -> some View) -> some View {

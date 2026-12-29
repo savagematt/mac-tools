@@ -22,6 +22,8 @@ public struct ScreenItem: Equatable, Sendable {
 /// The page's wording, in the Mac's language.
 public struct PageLabels: Sendable {
     public var forgetThisDevice = "Forget This Device…"
+    /// The same, in the menu from right-clicking a device.
+    public var forget = "Forget…"
     public var forgetDevice = "Forget Device"
     /// "%@" stands for the device.
     public var question = "Are you sure you want to forget “%@”?"
@@ -50,7 +52,9 @@ public enum PageStep: Equatable, Sendable {
 }
 
 /// `wrongDevice` is whether the details on show turned out to be another device's.
-public func forgetStep(_ items: [ScreenItem], name: String, labels: PageLabels, wrongDevice: Bool = false) -> PageStep {
+/// `byMenu` is to right-click the device, instead of opening its details.
+public func forgetStep(_ items: [ScreenItem], name: String, labels: PageLabels, wrongDevice: Bool = false,
+                       byMenu: Bool = false) -> PageStep {
     func button(_ label: String) -> Int? { items.firstIndex { $0.pressable && $0.says(label) } }
 
     if let confirm = button(labels.forgetDevice) {
@@ -63,8 +67,12 @@ public func forgetStep(_ items: [ScreenItem], name: String, labels: PageLabels, 
         guard wrongDevice else { return .choose(forget) }
         return button(labels.done).map(PageStep.close) ?? .missing("another device’s details are open, and there’s no Done button")
     }
+    // A menu that's open. If it's another device's, the question will say so.
+    if !wrongDevice, let forget = items.firstIndex(where: { $0.role == "AXMenuItem" && $0.says(labels.forget) }) {
+        return .choose(forget)
+    }
     switch row(items, name) {
-    case .one(let text, let button): return button.map(PageStep.details) ?? .menu(text)
+    case .one(let text, let button): return byMenu ? .menu(text) : button.map(PageStep.details) ?? .menu(text)
     case .none: return .missing("\(name) isn’t on the page")
     case .several: return .missing("more than one device is called \(name)")
     }

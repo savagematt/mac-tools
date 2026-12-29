@@ -6,6 +6,9 @@ import Controllers
 
 final class SettingsClicker {
     private static let bundle = "com.apple.systempreferences"
+    /// Draws what's on the Bluetooth page, and from macOS 27.3 is allowed separately.
+    private static let pageBundle = "com.apple.BluetoothSettings"
+    static let pagePath = "/System/Library/ExtensionKit/Extensions/Bluetooth.appex"
     private static let page = URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings")!
 
     /// From macOS 27.3 an app can be allowed to control only chosen apps, and
@@ -27,8 +30,14 @@ final class SettingsClicker {
     /// To control every app, or just System Settings.
     static var allowed: Bool {
         guard targetOption != nil else { return AXIsProcessTrusted() }
-        return check(bundle) || (allApps.map { check($0) } ?? false)
+        if allApps.map({ check($0) }) ?? false { return true }
+        return check(bundle) && !pageHidden
     }
+
+    /// Whether the page had nothing on it for want of permission. Only what was
+    /// seen counts, in case a macOS doesn't need this.
+    private static var foundPageEmpty = false
+    static var pageHidden: Bool { foundPageEmpty && targetOption != nil && check(bundle) && !check(pageBundle) }
 
     /// Whether the user has to add MacTools to the page's list with +. From macOS
     /// 27.3 asking shows nothing, and at most puts MacTools in that button's menu.
@@ -36,11 +45,11 @@ final class SettingsClicker {
 
     /// For the log.
     static var access: String {
-        "any app \(AXIsProcessTrusted()), System Settings \(check(bundle)), every app \(allApps.map { "\(check($0))" } ?? "?")"
+        "any app \(AXIsProcessTrusted()), System Settings \(check(bundle)), its Bluetooth page \(check(pageBundle)), every app \(allApps.map { "\(check($0))" } ?? "?")"
     }
 
     static func askForPermission() {
-        _ = check(bundle, prompt: true)
+        _ = check(pageHidden ? pageBundle : bundle, prompt: true)
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
     }
 
@@ -53,6 +62,7 @@ final class SettingsClicker {
         guard let b = Bundle(path: "/System/Library/ExtensionKit/Extensions/Bluetooth.appex") else { return l }
         func text(_ key: String, _ otherwise: String) -> String { b.localizedString(forKey: key, value: otherwise, table: nil) }
         l.forgetThisDevice = text("forget_this_device", l.forgetThisDevice)
+        l.forget = text("forget", l.forget)
         l.forgetDevice = text("forget_device", l.forgetDevice)
         l.question = text("unpair_confirm", l.question)
         l.cancel = text("cancel", l.cancel)
@@ -63,9 +73,13 @@ final class SettingsClicker {
     /// What was last written to the log about a page that wasn't as expected.
     private var described = ""
 
+    private var byMenu = true
+
     /// Goes through the page's steps up to confirming. True once that's pressed.
     func forget(_ name: String, log: (String) -> Void) -> Bool {
-        run(log) { items, wrong in forgetStep(items, name: name, labels: self.labels, wrongDevice: wrong) }
+        // One way, then the other.
+        byMenu.toggle()
+        return run(log) { items, wrong in forgetStep(items, name: name, labels: self.labels, wrongDevice: wrong, byMenu: self.byMenu) }
     }
 
     func connect(_ name: String, log: (String) -> Void) -> Bool {
@@ -108,8 +122,13 @@ final class SettingsClicker {
             case .missing(let why):
                 missing += 1
                 // The page can still be loading.
-                if missing < 2 { continue }
+                if missing < 3 { continue }
                 log("Settings: \(why)")
+                if !items.contains(where: { $0.role == "AXStaticText" && !$0.texts.contains(pageTitle) }) {
+                    Self.foundPageEmpty = true
+                    log("  The page looks empty. Allowed to control: \(Self.access)")
+                }
+                refusals(app, log)
                 restart = true
                 describe(items, log)
                 return false
@@ -229,6 +248,23 @@ final class SettingsClicker {
             visit(c, 0, .null)
         }
         return (items, elements)
+    }
+
+    /// Logs which programs' parts of the window can't be read.
+    private func refusals(_ app: AXUIElement, _ log: (String) -> Void) {
+        var seen: [String: Int] = [:]
+        func visit(_ e: AXUIElement, _ depth: Int) {
+            guard depth < 40 else { return }
+            var v: CFTypeRef?, pid: pid_t = 0
+            AXUIElementGetPid(e, &pid)
+            let error = AXUIElementCopyAttributeValue(e, kAXChildrenAttribute as CFString, &v)
+            var path = [CChar](repeating: 0, count: 4096)
+            let who = proc_pidpath(pid, &path, UInt32(path.count)) > 0 ? String(cString: path) : "process \(pid)"
+            seen["\((who as NSString).lastPathComponent): \(error == .success ? "read" : "error \(error.rawValue)")", default: 0] += 1
+            for c in v as? [AXUIElement] ?? [] { visit(c, depth + 1) }
+        }
+        visit(app, 0)
+        log("  Parts by program: " + seen.sorted { $0.key < $1.key }.map { "\($0.key) x\($0.value)" }.joined(separator: ", "))
     }
 
     /// Logs the page's layout, to see why something wasn't found on it.
