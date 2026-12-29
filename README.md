@@ -65,10 +65,13 @@ service logged, in `.scratch/logs` of the checkout it was installed from. It
 holds the names and addresses of nearby Bluetooth devices, so read it before
 sharing it.
 
+macOS lets only its own software forget these controllers, so MacTools presses
+the buttons in System Settings for you. It needs **Privacy & Security →
+Accessibility** for that, given again after each reinstall. It confirms only a
+question that names the controller.
+
 Pair a new controller in System Settings the first time. From then on MacTools
-remembers its name and address, even while it's forgotten. Forgetting and
-renaming use macOS calls that Apple doesn't document, so an update could break
-them.
+remembers its name and address, even while it's forgotten.
 
 ## Moonlight
 

@@ -37,7 +37,7 @@ struct State {
     /// In pairing mode, as of the last scan.
     var visible: Controller?
     var searchingSince: Double?
-    /// How often in a row each way of forgetting has done nothing.
+    /// How often in a row each way of pairing hasn’t led to a steady connection.
     var misses: [Int] = []
 
     var stale: String? { statuses.filter { $0.key != ours && $0.value.paired }.keys.sorted().first }
@@ -45,20 +45,15 @@ struct State {
 
 enum Action: Equatable {
     case wait(Double)
-    case forget(String, method: Int)
+    case forget(String)
     case scan
-    case pair(Controller)
+    case pair(Controller, method: Int)
     case connect(String)
     case finish(String)
     case giveUp
 }
 
 func decide(_ s: State) -> (action: Action, why: String) {
-    // The way that has failed least lately.
-    func forget(_ address: String) -> Action {
-        .forget(address, method: s.misses.indices.min { (s.misses[$0], $0) < (s.misses[$1], $1) } ?? 0)
-    }
-
     if let problem = s.problem { return (.wait(3), problem) }
 
     if let ours = s.ours {
@@ -67,18 +62,22 @@ func decide(_ s: State) -> (action: Action, why: String) {
             return s.now - since >= steadySeconds
                 ? (.finish(ours), "it has stayed connected") : (.wait(1), "connected, seeing if it lasts")
         }
-        if s.pairFailed { return (forget(ours), "a failed pairing stops the next one from working") }
-        if age >= settleSeconds { return (forget(ours), "it paired but didn’t stay connected") }
+        if s.pairFailed { return (.forget(ours), "a failed pairing stops the next one from working") }
+        if age >= settleSeconds { return (.forget(ours), "it paired but didn’t stay connected") }
         if s.now - s.askedToConnect >= 5 { return (.connect(ours), "paired but not connected") }
         return (.wait(1), "paired, waiting for it to connect")
     }
 
-    if let stale = s.stale { return (forget(stale), "an old entry is listed") }
+    if let stale = s.stale { return (.forget(stale), "an old entry is listed") }
     guard let gone = s.goneSince, s.now - gone >= goneSeconds else {
         return (.wait(1), "no old entry, seeing if it stays away")
     }
 
-    if let visible = s.visible { return (.pair(visible), "nothing is in the way and it’s in pairing mode") }
+    if let visible = s.visible {
+        // The way that has failed least lately.
+        let method = s.misses.indices.min { (s.misses[$0], $0) < (s.misses[$1], $1) } ?? 0
+        return (.pair(visible, method: method), "nothing is in the way and it’s in pairing mode")
+    }
     if let since = s.searchingSince, s.now - since >= patienceSeconds { return (.giveUp, "no sign of it for too long") }
     return (.scan, "nothing is in the way")
 }
@@ -112,7 +111,7 @@ private struct Loop {
 
     init(system: ControllerSystem, wanted: Controller, known: [Controller], report: @escaping (RepairEvent) -> Void) {
         (self.system, self.wanted, self.known, self.report) = (system, wanted, known, report)
-        state.misses = system.forgetMethods.map { _ in 0 }
+        state.misses = system.pairMethods.map { _ in 0 }
         state.statuses[wanted.address] = ControllerStatus(pairedIn: [], connectedIn: [])
     }
 
@@ -180,14 +179,13 @@ private struct Loop {
             if state.connectedSince != nil { say("Paired. Checking that it stays connected…") }
             system.wait(seconds: seconds)
 
-        case .forget(let address, let method):
+        case .forget(let address):
             forgets += 1
             say("Forgetting \(wanted.name), try \(forgets)…")
-            system.forget(address, method: method, log: { log("  " + $0) })
-            for _ in 0..<4 where system.status(address).paired { system.wait(seconds: 0.5) }
+            system.forget(address, log: { log("  " + $0) })
+            for _ in 0..<8 where system.status(address).paired { system.wait(seconds: 0.5) }
             let worked = !system.status(address).paired
-            state.misses[method] = worked ? 0 : state.misses[method] + 1
-            log(worked ? "  It’s off the lists" : "  Still listed after 2 seconds")
+            log(worked ? "  It’s off the lists" : "  Still listed after 4 seconds")
             if worked || state.ours != address { state.visible = nil }
             if worked && state.ours == address { startOver() }
 
@@ -198,10 +196,12 @@ private struct Loop {
             }
             look(system.scan(for: wanted.address, seconds: scanSeconds))
 
-        case .pair(let target):
+        case .pair(let target, let method):
             pairings += 1
             say("Found it. Pairing, try \(pairings)…")
-            let ok = system.pair(target.address, log: { log("  " + $0) })
+            let ok = system.pair(target, method: method, log: { log("  " + $0) })
+            // Until it proves steady, which ends the loop.
+            state.misses[method] += 1
             state.pairFailed = !ok
             state.ours = target.address
             state.statuses[target.address] = system.status(target.address)
@@ -248,9 +248,9 @@ private struct Loop {
     private func describe(_ action: Action) -> String {
         switch action {
         case .wait: "wait"
-        case .forget(let address, let method): "forget \(address) by \(system.forgetMethods[method])"
+        case .forget(let address): "forget \(address)"
         case .scan: "scan"
-        case .pair(let c): "pair with \(c.address)"
+        case .pair(let c, let method): "pair with \(c.address) by \(system.pairMethods[method])"
         case .connect(let address): "connect to \(address)"
         case .finish: "finish"
         case .giveUp: "give up"

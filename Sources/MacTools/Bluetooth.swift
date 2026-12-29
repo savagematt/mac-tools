@@ -1,5 +1,5 @@
-// Forgetting and pairing with controllers, through IOBluetooth. Forgetting and
-// renaming have no public API, so those calls are checked for before use.
+// Forgetting and pairing with controllers. Renaming, and reading the Low Energy
+// list, have no public API, so those calls are checked for before use.
 import AppKit
 import Controllers
 import CoreBluetooth
@@ -10,8 +10,9 @@ import IOBluetooth
 /// be free to run.
 ///
 /// macOS keeps two lists of paired devices, Classic and Low Energy, and Xbox
-/// controllers are usually only on the second. IOBluetooth's own `remove` asks
-/// for the Classic one to be unpaired, so the Low Energy one is asked for directly.
+/// controllers are usually only on the second. Taking one off that needs the
+/// entitlement com.apple.bluetooth.system, which only Apple can have: the calls
+/// that blueutil uses do nothing, and don't say so. Hence SettingsClicker.
 final class RealControllers: ControllerSystem {
     /// Devices from the last scan. Pairing needs these objects, not new ones.
     private var found: [String: IOBluetoothDevice] = [:]
@@ -20,9 +21,8 @@ final class RealControllers: ControllerSystem {
 
     private func main<T>(_ work: () -> T) -> T { DispatchQueue.main.sync(execute: work) }
 
-    private static let remove = NSSelectorFromString("remove")
     private static let rename = NSSelectorFromString("rename:")
-    private static let unpairPeer = NSSelectorFromString("unpairPeer:")
+    private let settings = SettingsClicker()
 
     /// The result of a private getter, or nil where it no longer exists.
     private static func value(_ object: NSObject?, _ getter: String) -> NSObject? {
@@ -60,6 +60,9 @@ final class RealControllers: ControllerSystem {
     func problem() -> String? {
         if [.denied, .restricted].contains(CBManager.authorization) {
             return "MacTools isn’t allowed to use Bluetooth. Allow it in System Settings → Privacy & Security → Bluetooth."
+        }
+        if !SettingsClicker.allowed {
+            return "MacTools needs permission to press Forget in System Settings for you. Allow it in Privacy & Security → Accessibility."
         }
         return main {
             IOBluetoothHostController.default()?.powerState == kBluetoothHCIPowerStateON ? nil : "Bluetooth is off."
@@ -99,24 +102,9 @@ final class RealControllers: ControllerSystem {
         return s
     }
 
-    let forgetMethods = ["Low Energy unpair", "IOBluetooth remove"]
-
-    func forget(_ address: String, method: Int, log: (String) -> Void) {
-        log(main {
-            let device = paired(address)
-            if method == 0 {
-                guard let agent = Self.agent, agent.responds(to: Self.unpairPeer) else { return "This macOS has no such call" }
-                guard let p = lowEnergy(address) ?? device.flatMap({ Self.value($0, "peripheral") as? CBPeripheral }) else {
-                    return "No Low Energy entry to unpair"
-                }
-                agent.perform(Self.unpairPeer, with: p)
-                return "Asked to unpair \(p.identifier). macOS gives no answer to this"
-            }
-            guard let device else { return "IOBluetooth doesn’t list it" }
-            guard device.responds(to: Self.remove) else { return "This macOS has no such call" }
-            device.perform(Self.remove)
-            return "Asked to remove it. macOS gives no answer to this"
-        })
+    func forget(_ address: String, log: (String) -> Void) {
+        guard let name = main({ paired(address)?.name }) else { return log("IOBluetooth doesn’t name it") }
+        _ = settings.forget(name, log: log)
     }
 
     func scan(for address: String, seconds: Double) -> [Controller] {
@@ -140,8 +128,19 @@ final class RealControllers: ControllerSystem {
         }
     }
 
-    func pair(_ address: String, log: (String) -> Void) -> Bool {
-        guard let device = found[address] else {
+    let pairMethods = ["IOBluetooth", "Connect in System Settings"]
+
+    func pair(_ controller: Controller, method: Int, log: (String) -> Void) -> Bool {
+        if method == 1 {
+            guard settings.connect(controller.name, log: log) else { return false }
+            for _ in 0..<20 {
+                if status(controller.address).paired { return true }
+                wait(seconds: 0.5)
+            }
+            log("Not paired after 10 seconds")
+            return false
+        }
+        guard let device = found[controller.address] else {
             log("It disappeared")
             return false
         }
@@ -309,6 +308,7 @@ final class ControllersModel: ObservableObject {
 
     func repair(_ controller: Controller) {
         guard current == nil else { return }
+        if !SettingsClicker.allowed { SettingsClicker.askForPermission() }
         current = controller
         message = "Starting…"
         log = []

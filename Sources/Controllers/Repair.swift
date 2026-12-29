@@ -44,13 +44,13 @@ public protocol ControllerSystem {
     /// Why Bluetooth can't be used, if it can't.
     func problem() -> String?
     func status(_ address: String) -> ControllerStatus
-    /// The ways there are to forget a device; which one works varies.
-    var forgetMethods: [String] { get }
-    func forget(_ address: String, method: Int, log: (String) -> Void)
+    func forget(_ address: String, log: (String) -> Void)
     /// Devices ready to pair. Returns early once `address` is seen.
     func scan(for address: String, seconds: Double) -> [Controller]
+    /// The ways there are to pair; which one works varies.
+    var pairMethods: [String] { get }
     /// Pairs with a device from the last scan. False if that failed.
-    func pair(_ address: String, log: (String) -> Void) -> Bool
+    func pair(_ device: Controller, method: Int, log: (String) -> Void) -> Bool
     func connect(_ address: String, log: (String) -> Void)
     /// False if macOS didn't keep the name.
     func rename(_ address: String, to name: String) -> Bool

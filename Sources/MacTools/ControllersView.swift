@@ -8,7 +8,7 @@ struct ControllersView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Controllers").font(.title2.weight(.semibold))
-                Text("When a controller has been used with another machine, re-pairing forgets it here and pairs again. It keeps retrying until the controller stays connected or you press Stop. Have only one controller in pairing mode at a time.")
+                Text("When a controller has been used with another machine, re-pairing forgets it here and pairs again. It keeps retrying until the controller stays connected or you press Stop. Forgetting is done by pressing the buttons in System Settings, so leave its window alone meanwhile. Have only one controller in pairing mode at a time.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if let message = model.message { status(message) }
                 if !model.log.isEmpty { log }

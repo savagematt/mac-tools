@@ -29,6 +29,10 @@ fi
 rm -rf "$HOME/Applications/btmic.app" "$HOME/Applications/diskhist.app"
 rm -f "$HOME/.local/bin/diskhist"
 
+# Each build is signed afresh, so permission to press buttons in System Settings
+# has to be given again. Without this the old one stays listed but doesn't work.
+tccutil reset Accessibility local.mactools >/dev/null 2>&1 || true
+
 # Logs go in this checkout, ignored by git, for working out what to fix.
 defaults write local.mactools logFolder "$PWD/.scratch/logs"
 

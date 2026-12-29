@@ -9,8 +9,8 @@ private func original(_ address: String) -> Controller { Controller(address: add
 private final class Fake: ControllerSystem {
     var off = false
     var paired: Set<String> = [blue.address, red.address]
-    /// Which way of forgetting works, and on which go.
-    var workingMethod = 0
+    /// Which way of pairing works, if only one does.
+    var workingMethod: Int?
     var forgetsNeeded = 1
     var forgets = 0
     /// How many times a forgotten entry comes back, and how long that takes.
@@ -28,7 +28,7 @@ private final class Fake: ControllerSystem {
     private var pairedAt = 0.0
     var keepsNames = true
     var names: [String: String] = [:]
-    let forgetMethods = ["first way", "second way"]
+    let pairMethods = ["first way", "second way"]
 
     /// Off for a minute from this time.
     var offFrom = Double.infinity
@@ -42,9 +42,9 @@ private final class Fake: ControllerSystem {
         let connected = paired.contains(a) && pairCount > refusals && (pairCount > refusals + drops || clock < pairedAt + 3)
         return ControllerStatus(pairedIn: paired.contains(a) ? ["a list"] : [], connectedIn: connected ? ["a source"] : [])
     }
-    func forget(_ a: String, method: Int, log: (String) -> Void) {
+    func forget(_ a: String, log: (String) -> Void) {
         forgets += 1
-        if method == workingMethod && forgets >= forgetsNeeded {
+        if forgets >= forgetsNeeded {
             paired.remove(a)
             gone = (a, clock)
         }
@@ -54,7 +54,9 @@ private final class Fake: ControllerSystem {
         clock += seconds
         return scans[min(scanCount, scans.count - 1)]
     }
-    func pair(_ a: String, log: (String) -> Void) -> Bool {
+    func pair(_ c: Controller, method: Int, log: (String) -> Void) -> Bool {
+        let a = c.address
+        if let workingMethod, method != workingMethod { return false }
         pairCount += 1
         pairedAt = clock
         gone = nil
@@ -99,11 +101,11 @@ private final class Fake: ControllerSystem {
     #expect(r.log.contains { $0.contains("Still listed") })
 }
 
-@Test func triesEveryWayOfForgetting() {
+@Test func triesEveryWayOfPairing() {
     let fake = Fake()
     fake.workingMethod = 1
     #expect(fake.run().outcome.ok)
-    #expect(fake.forgets == 2)
+    #expect(fake.pairCount == 1)
 }
 
 @Test func forgetsAgainWhenTheOldEntryComesBack() {
@@ -180,11 +182,7 @@ private final class Fake: ControllerSystem {
         ControllerStatus(pairedIn: paired ? ["a list"] : [], connectedIn: connected ? ["a source"] : [])
     }
     var s = State(now: 100, statuses: [blue.address: status(true)], misses: [0, 0])
-    #expect(decide(s).action == .forget(blue.address, method: 0))
-    s.misses = [1, 0]
-    #expect(decide(s).action == .forget(blue.address, method: 1))
-    s.misses = [1, 1]
-    #expect(decide(s).action == .forget(blue.address, method: 0))
+    #expect(decide(s).action == .forget(blue.address))
 
     s.statuses[blue.address] = status(false)
     s.goneSince = 98
@@ -192,7 +190,11 @@ private final class Fake: ControllerSystem {
     s.goneSince = 97
     #expect(decide(s).action == .scan)
     s.visible = blue
-    #expect(decide(s).action == .pair(blue))
+    #expect(decide(s).action == .pair(blue, method: 0))
+    s.misses = [1, 0]
+    #expect(decide(s).action == .pair(blue, method: 1))
+    s.misses = [1, 1]
+    #expect(decide(s).action == .pair(blue, method: 0))
 
     s.ours = blue.address
     s.statuses[blue.address] = status(true)
@@ -202,7 +204,7 @@ private final class Fake: ControllerSystem {
     s.askedToConnect = 95
     #expect(decide(s).action == .connect(blue.address))
     s.pairedAt = 85
-    #expect(decide(s).action == .forget(blue.address, method: 0))
+    #expect(decide(s).action == .forget(blue.address))
     s.connectedSince = 96
     #expect(decide(s).action == .wait(1))
     s.connectedSince = 95
