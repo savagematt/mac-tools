@@ -63,7 +63,8 @@ struct BlockedBanner: View {
         HStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.grew)
             Text("No daily scan since \(last.formatted(.dateTime.day().month())): MacTools needs Full Disk Access. If it’s already on in the list, switch it off and on.")
-                .fixedSize(horizontal: false, vertical: true)
+                // Not fixedSize: measured at its narrowest, that made the page taller than the window.
+                .lineLimit(3)
             Spacer()
             Button("Full Disk Access…", action: openFullDiskAccess)
         }
