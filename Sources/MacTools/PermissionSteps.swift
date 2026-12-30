@@ -35,7 +35,7 @@ struct PermissionSteps: View {
             image("permission-apps")
             note("It’s in the Applications folder. No other app is needed.")
         }
-        step(5, "Set the menu beside System Settings to **At Any Time**, then press **Done**.") {
+        step(5, "Set the menu beside System Settings to **Always**, then press **Done**.") {
             note("MacTools notices and carries on by itself.")
         }
     }
@@ -43,8 +43,9 @@ struct PermissionSteps: View {
     @ViewBuilder private func extraSteps(_ path: String) -> some View {
         Text("System Settings is allowed. The list of devices in it is a program of its own, and macOS wants that allowed too.")
             .fixedSize(horizontal: false, vertical: true)
-        step(1, "Open **\(page)**, and click the **ⓘ** beside MacTools.") {
+        step(1, "Open **\(page)**. Find **MacTools** in the list and click the **ⓘ** beside it.") {
             Button("Open the page", action: open)
+            note("Don’t press the **+** under this list. That one is for apps that control others, and here that’s MacTools.")
         }
         step(2, "Copy this path.") {
             Text(path).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
@@ -53,11 +54,20 @@ struct PermissionSteps: View {
                 NSPasteboard.general.setString(path, forType: .string)
             }
         }
-        step(3, "Press **+**. In the window to choose an app, press **⌘⇧G**, paste the path, press **Return**, then **Open**.") {
+        step(3, "Check that the window’s title is **MacTools**, then press the **+** inside it.") {
             image("permission-apps")
         }
-        step(4, "Set the menu beside it to **At Any Time**, then press **Done**.") {
+        step(4, "In the window to choose an app, press **⌘⇧G**, paste the path, press **Return**, then **Open**.") {
+            note("**com.apple.BluetoothSettings** appears in the MacTools window.")
+        }
+        step(5, "Set the menu beside it to **Always**, then press **Done**.") {
             note("MacTools notices and carries on by itself.")
+        }
+        VStack(alignment: .leading, spacing: 8) {
+            Label("If the title is com.apple.BluetoothSettings, it’s the wrong way round: that lets Bluetooth control MacTools. Press Done, select com.apple.BluetoothSettings in the list, press **−** to remove it, and go back to step 1.",
+                  systemImage: "xmark.octagon.fill")
+                .foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            image("permission-wrong-way")
         }
     }
 
