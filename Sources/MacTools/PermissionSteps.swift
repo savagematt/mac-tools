@@ -27,6 +27,7 @@ struct PermissionSteps: View {
             note("Not in the menu? Press **Choose App…** and pick MacTools from your Applications folder.")
         }
         step(3, "Press **Choose Apps**.") {
+            image("permission-choose")
             Label("Don’t press **Override System Protections**. It gives MacTools your whole Mac, which it doesn’t need. If you see a red warning sign, press Cancel and go back to step 2.",
                   systemImage: "exclamationmark.octagon.fill")
                 .foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
