@@ -94,6 +94,15 @@ final class SettingsClicker {
         return true
     }
 
+    /// What the page says about it now, without opening the page.
+    func row(_ name: String) -> (text: String, listed: Bool, offered: Bool) {
+        guard let app = running() else { return ("System Settings isn’t open", false, false) }
+        let items = read(AXUIElementCreateApplication(app.processIdentifier)).items
+        var offered = false
+        if case .connect = connectStep(items, name: name, labels: labels) { offered = true }
+        return (rowText(items, name: name), items.contains { $0.role == "AXStaticText" && $0.texts.contains(name) }, offered)
+    }
+
     private func run(_ log: (String) -> Void, _ choose: ([ScreenItem], Bool) -> PageStep) -> Bool {
         guard let app = open(log) else { return false }
         var wrong = false, missing = 0, last: PageStep?, repeats = 0

@@ -91,6 +91,27 @@ public func connectStep(_ items: [ScreenItem], name: String, labels: PageLabels)
     }
 }
 
+/// What the page says on a device's row, such as "Not Connected", for the log.
+public func rowText(_ items: [ScreenItem], name: String) -> String {
+    let names = items.filter { $0.role == "AXStaticText" && $0.says(name) }
+    guard !names.isEmpty else { return "not on the page" }
+    // The state is on a line of its own below the name.
+    let near = items.filter { i in
+        ["AXStaticText", "AXButton"].contains(i.role) && !i.texts.isEmpty
+            && names.contains { abs(i.frame.midY - $0.frame.midY) < 25 }
+    }
+    return near.map { ($0.role == "AXButton" ? "button " : "") + $0.texts.joined(separator: " / ") }.joined(separator: ", ")
+}
+
+/// Whether to go on waiting after pressing Connect `seconds` ago. macOS can take
+/// over a minute, and the button is away meanwhile. `unseen` is how long the
+/// device has been off the page.
+public func keepWaiting(offered: Bool, unseen: Double, seconds: Double) -> Bool {
+    // The button takes a moment to go.
+    if offered { return seconds < 4 }
+    return unseen < 10 && seconds < 90
+}
+
 private enum Row {
     case none, several
     case one(text: Int, button: Int?)

@@ -23,6 +23,9 @@ final class RealControllers: ControllerSystem {
 
     private static let rename = NSSelectorFromString("rename:")
     private let settings = SettingsClicker()
+    /// Checked during long waits, so that Stop works at once.
+    private let cancelled: () -> Bool
+    init(cancelled: @escaping () -> Bool = { false }) { self.cancelled = cancelled }
 
     /// The result of a private getter, or nil where it no longer exists.
     private static func value(_ object: NSObject?, _ getter: String) -> NSObject? {
@@ -127,7 +130,10 @@ final class RealControllers: ControllerSystem {
         repeat {
             onPage = settings.offers(wanted.name, log: log)
             if onPage { log("System Settings offers to connect it") }
-        } while !onPage && search.seen.wait(timeout: .now() + 1) == .timedOut && now() < end
+            let says = settings.row(wanted.name).text
+            if says != lastSaid { log("The page says: \(says)") }
+            lastSaid = says
+        } while !onPage && !cancelled() && search.seen.wait(timeout: .now() + 1) == .timedOut && now() < end
         return main {
             inquiry?.stop()
             inquiry?.delegate = nil
@@ -139,18 +145,28 @@ final class RealControllers: ControllerSystem {
         }
     }
 
+    /// About the controller, on the Bluetooth page.
+    private var lastSaid = ""
+
     let pairMethods = ["Connect in System Settings", "IOBluetooth"]
 
     func pair(_ controller: Controller, method: Int, log: (String) -> Void) -> Bool {
         // Only the page has seen it, if it isn't in `found`.
         if method == 0 || found[controller.address] == nil {
             guard settings.connect(controller.name, log: log) else { return false }
-            let end = now() + 15
-            while now() < end {
+            // Searching meanwhile could disturb it, so wait for as long as macOS tries.
+            let start = now()
+            var last = "", lastListed = start
+            while !cancelled() {
                 if status(controller.address).paired { return true }
+                let row = settings.row(controller.name), seconds = now() - start
+                if row.text != last { log(String(format: "%.1f s: the page says: ", seconds) + row.text) }
+                last = row.text
+                if row.listed { lastListed = now() }
+                guard keepWaiting(offered: row.offered, unseen: now() - lastListed, seconds: seconds) else { break }
                 wait(seconds: 0.5)
             }
-            log("Not paired after 15 seconds")
+            log(String(format: "Not paired after %.0f seconds", now() - start))
             return false
         }
         guard let device = found[controller.address] else {
@@ -347,7 +363,7 @@ final class ControllersModel: ObservableObject {
             }
             let known = RememberedControllers.update().all
             let file = RunLog(controller, goal)
-            let outcome = Controllers.repair(RealControllers(), controller, known: known, goal: goal, cancelled: { stop.isSet }) { event in
+            let outcome = Controllers.repair(RealControllers(cancelled: { stop.isSet }), controller, known: known, goal: goal, cancelled: { stop.isSet }) { event in
                 let now = Date()
                 file.add(event)
                 DispatchQueue.main.async {

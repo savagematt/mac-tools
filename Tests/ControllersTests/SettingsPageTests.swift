@@ -46,3 +46,22 @@ private let list = [
     let menu = list + [item("AXMenuItem", "Connect"), item("AXMenuItem", "Forget…")]
     #expect(forgetStep(menu, name: "Red XBox", labels: labels, byMenu: true) == .choose(8))
 }
+
+@Test func readsWhatARowSays() {
+    let page = [
+        ScreenItem(role: "AXStaticText", texts: ["Blue XBox"], frame: CGRect(x: 100, y: 100, width: 80, height: 16)),
+        ScreenItem(role: "AXStaticText", texts: ["Not Connected"], frame: CGRect(x: 100, y: 118, width: 80, height: 14)),
+        ScreenItem(role: "AXButton", texts: ["Connect"], frame: CGRect(x: 400, y: 98, width: 60, height: 24)),
+        ScreenItem(role: "AXStaticText", texts: ["Red XBox"], frame: CGRect(x: 100, y: 160, width: 80, height: 16)),
+    ]
+    #expect(rowText(page, name: "Blue XBox") == "Blue XBox, Not Connected, button Connect")
+    #expect(rowText(page, name: "White XBox") == "not on the page")
+}
+
+@Test func waitsWhileMacOSIsConnecting() {
+    #expect(keepWaiting(offered: true, unseen: 0, seconds: 1))
+    #expect(!keepWaiting(offered: true, unseen: 0, seconds: 5))
+    #expect(keepWaiting(offered: false, unseen: 0, seconds: 70))
+    #expect(!keepWaiting(offered: false, unseen: 0, seconds: 91))
+    #expect(!keepWaiting(offered: false, unseen: 11, seconds: 20))
+}
