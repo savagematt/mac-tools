@@ -8,7 +8,7 @@ struct ControllersView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Controllers").font(.title2.weight(.semibold))
-                Text("When a controller has been used with another machine, re-pairing forgets it here and pairs again. It keeps retrying until the controller stays connected or you press Stop. Forgetting is done by pressing the buttons in System Settings, so leave its window alone meanwhile. Have only one controller in pairing mode at a time.")
+                Text("When a controller has been used with another machine, **Re-pair** forgets its old entry here, if there is one, and pairs again until it stays connected. **Forget** only forgets it. Both keep retrying until it works or you press Stop. Forgetting is done by pressing the buttons in System Settings, so leave its window alone meanwhile. Have only one controller in pairing mode at a time.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if let message = model.message { status(message) }
                 if model.needsPermission && SettingsClicker.addedByHand {
@@ -94,7 +94,11 @@ struct ControllersView: View {
                 Text(paired ? "Paired with this Mac" : "Not paired").font(.callout).foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Forget and re-pair") { model.repair(c) }.disabled(model.current != nil)
+            Group {
+                Button("Forget") { model.repair(c, goal: .forgotten) }
+                Button("Re-pair") { model.repair(c, goal: .paired) }
+            }
+            .disabled(model.current != nil)
         }
         .contentShape(Rectangle())
         .contextMenu {

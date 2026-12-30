@@ -302,7 +302,7 @@ struct LogLine: Identifiable {
 final class ControllersModel: ObservableObject {
     @Published private(set) var controllers = RememberedControllers.load()
     @Published private(set) var paired: Set<String> = []
-    /// The controller being re-paired.
+    /// The controller being forgotten or re-paired.
     @Published private(set) var current: Controller?
     @Published private(set) var message: String?
     @Published private(set) var ok = true
@@ -321,7 +321,7 @@ final class ControllersModel: ObservableObject {
         }
     }
 
-    func repair(_ controller: Controller) {
+    func repair(_ controller: Controller, goal: Goal) {
         guard current == nil else { return }
         current = controller
         message = "Starting…"
@@ -346,8 +346,8 @@ final class ControllersModel: ObservableObject {
                 return
             }
             let known = RememberedControllers.update().all
-            let file = RunLog(controller)
-            let outcome = Controllers.repair(RealControllers(), controller, known: known, cancelled: { stop.isSet }) { event in
+            let file = RunLog(controller, goal)
+            let outcome = Controllers.repair(RealControllers(), controller, known: known, goal: goal, cancelled: { stop.isSet }) { event in
                 let now = Date()
                 file.add(event)
                 DispatchQueue.main.async {
@@ -397,7 +397,7 @@ func controllersCommand(_ args: [String]) -> Never {
         for c in all { print("\(c.name)  \(paired.contains(c.address) ? "paired" : "not paired")") }
         exit(0)
     }
-    guard args.count == 2, args[0] == "repair" else { fail(usage) }
+    guard args.count == 2, let goal = ["repair": Goal.paired, "forget": .forgotten][args[0]] else { fail(usage) }
     guard let c = all.first(where: { $0.name.caseInsensitiveCompare(args[1]) == .orderedSame }) else {
         fail("no controller called \(args[1]). There is: \(all.map(\.name).joined(separator: ", "))")
     }
@@ -405,8 +405,8 @@ func controllersCommand(_ args: [String]) -> Never {
     setlinebuf(stdout)
     Thread.detachNewThread {
         var last = ""
-        let file = RunLog(c)
-        let outcome = repair(RealControllers(), c, known: all, cancelled: { false }) {
+        let file = RunLog(c, goal)
+        let outcome = repair(RealControllers(), c, known: all, goal: goal, cancelled: { false }) {
             file.add($0)
             switch $0 {
             case .status(let s):

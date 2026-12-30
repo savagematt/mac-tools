@@ -1,4 +1,4 @@
-// A file for each re-pairing, to work out afterwards what macOS did. Written line
+// A file for each time a controller is forgotten or re-paired, to work out afterwards what macOS did. Written line
 // by line, so that a crash loses nothing.
 import Controllers
 import Foundation
@@ -16,7 +16,7 @@ final class RunLog {
     private let start = Date()
     private let file: FileHandle?
 
-    init(_ controller: Controller) {
+    init(_ controller: Controller, _ goal: Goal) {
         let name = String(controller.name.map { $0.isLetter || $0.isNumber ? $0 : "-" })
         let stamp = DateFormatter()
         stamp.locale = Locale(identifier: "en_US_POSIX")
@@ -30,7 +30,7 @@ final class RunLog {
             try? FileManager.default.attributesOfItem(atPath: $0.path)[.modificationDate] as? Date
         }
         write("macOS \(ProcessInfo.processInfo.operatingSystemVersionString), MacTools built \(built.map { "\($0)" } ?? "?")")
-        write("Started \(start), \(controller.name) \(controller.address)")
+        write("Started \(start), to be \(goal): \(controller.name) \(controller.address)")
         write("Allowed to control: \(SettingsClicker.access)")
         Self.removeOld()
     }

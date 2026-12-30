@@ -59,11 +59,12 @@ stay that way. Other volumes are not scanned.
 
 ## Controllers
 
-For Xbox controllers that move between machines. **Forget and re-pair** on a
-named controller, here or in the menu, does the repeated clicking that System
-Settings needs. It forgets the controller until it's off every list and stays
-off, asks you to hold the pair button, and pairs until the controller stays
-connected for five seconds. If the old entry comes back it forgets that again.
+For Xbox controllers that move between machines. **Re-pair** on a named
+controller, here or in the menu, does the repeated clicking that System Settings
+needs. It forgets any old entry until it's off every list and stays off, asks
+you to hold the pair button, and pairs until the controller stays connected for
+five seconds. A controller that's already connected is left as it is. **Forget**
+does only the forgetting. If the old entry comes back it forgets that again.
 It goes on until it works or you press Stop, or after 15 minutes of not seeing
 the controller. Then it gives the controller its name back. A log shows each try
 and what macOS said. Each run is also saved to a file, with what the Bluetooth
@@ -123,5 +124,5 @@ swift test
 ./build.sh       # build/MacTools.app
 ```
 
-The same program answers `status`, `controllers list|repair <name>` and
+The same program answers `status`, `controllers list|repair|forget <name>` and
 `disk show|scan|history|list` in a terminal.

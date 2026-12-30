@@ -143,12 +143,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if !controllers.controllers.isEmpty {
             let sub = NSMenu()
             for c in controllers.controllers {
-                let i = NSMenuItem(title: c.name, action: controllers.current == nil ? #selector(repairController(_:)) : nil, keyEquivalent: "")
-                i.target = self
-                i.representedObject = c.address
+                let choices = NSMenu()
+                for (title, does) in [("Re-pair", #selector(repairController(_:))), ("Forget", #selector(forgetController(_:)))] {
+                    let i = NSMenuItem(title: title, action: controllers.current == nil ? does : nil, keyEquivalent: "")
+                    i.target = self
+                    i.representedObject = c.address
+                    choices.addItem(i)
+                }
+                let i = NSMenuItem(title: c.name, action: nil, keyEquivalent: "")
+                i.submenu = choices
                 sub.addItem(i)
             }
-            let i = NSMenuItem(title: "Forget and re-pair controller", action: nil, keyEquivalent: "")
+            let i = NSMenuItem(title: "Controllers", action: nil, keyEquivalent: "")
             i.submenu = sub
             menu.addItem(i)
             menu.addItem(.separator())
@@ -173,11 +179,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc private func toggleRadio() {
         if let up = moonlight.radioUp { moonlight.setRadio(up: !up) }
     }
-    @objc private func repairController(_ sender: NSMenuItem) {
+    @objc private func repairController(_ sender: NSMenuItem) { controller(sender, .paired) }
+    @objc private func forgetController(_ sender: NSMenuItem) { controller(sender, .forgotten) }
+    private func controller(_ sender: NSMenuItem, _ goal: Goal) {
         guard let c = controllers.controllers.first(where: { $0.address == sender.representedObject as? String }) else { return }
         // The window says when to press the pair button.
         show(.controllers)
-        controllers.repair(c)
+        controllers.repair(c, goal: goal)
     }
     @objc private func bumpMoonlight() {
         // The window shows how it goes.

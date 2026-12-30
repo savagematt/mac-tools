@@ -7,7 +7,7 @@ usage: MacTools disk [show] [--min 1GB] [--since 7d|yyyy-MM-dd]
        MacTools disk history <directory>
        MacTools disk list
        MacTools controllers [list]
-       MacTools controllers repair <name>
+       MacTools controllers repair|forget <name>
        MacTools status
 """
 

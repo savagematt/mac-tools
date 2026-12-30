@@ -25,6 +25,8 @@ private final class Fake: ControllerSystem {
     var refusals = 0
     var drops = 0
     var pairCount = 0
+    /// Paired and working from the start, until forgotten.
+    var working = false
     private var pairedAt = 0.0
     var keepsNames = true
     var names: [String: String] = [:]
@@ -39,7 +41,7 @@ private final class Fake: ControllerSystem {
             gone = nil
             paired.insert(a)
         }
-        let connected = paired.contains(a) && pairCount > refusals && (pairCount > refusals + drops || clock < pairedAt + 3)
+        let connected = paired.contains(a) && forgets == 0 && working || paired.contains(a) && pairCount > refusals && (pairCount > refusals + drops || clock < pairedAt + 3)
         return ControllerStatus(pairedIn: paired.contains(a) ? ["a list"] : [], connectedIn: connected ? ["a source"] : [])
     }
     func forget(_ a: String, log: (String) -> Void) {
@@ -70,9 +72,9 @@ private final class Fake: ControllerSystem {
     func wait(seconds: Double) { clock += seconds }
     func now() -> Double { clock }
 
-    func run(_ c: Controller = blue, cancelled: @escaping () -> Bool = { false }) -> (outcome: RepairOutcome, status: [String], log: [String]) {
+    func run(_ c: Controller = blue, goal: Goal = .paired, cancelled: @escaping () -> Bool = { false }) -> (outcome: RepairOutcome, status: [String], log: [String]) {
         var status: [String] = [], log: [String] = []
-        let outcome = repair(self, c, known: [blue, red], cancelled: cancelled) {
+        let outcome = repair(self, c, known: [blue, red], goal: goal, cancelled: cancelled) {
             switch $0 {
             case .status(let s): status.append(s)
             case .log(let s): log.append(s)
@@ -278,4 +280,40 @@ private final class Fake: ControllerSystem {
     #expect(r.outcome.ok)
     #expect(r.status.contains("Found it. Pairing, try 1…"))
     #expect(r.status.contains { $0.hasPrefix("Found it. Pairing, try 2… Hold the small pair button") })
+}
+
+@Test func onlyForgets() {
+    let fake = Fake()
+    fake.forgetsNeeded = 3
+    fake.returns = 1
+    let r = fake.run(goal: .forgotten)
+    #expect(r.outcome == RepairOutcome(ok: true, message: "Blue XBox is forgotten, after 4 tries.", controller: nil))
+    #expect(fake.paired == [red.address])
+    #expect(fake.scanCount == 0 && fake.pairCount == 0)
+}
+
+@Test func forgetsOneThatIsConnected() {
+    let fake = Fake()
+    fake.working = true
+    #expect(fake.run(goal: .forgotten).outcome.ok)
+    #expect(fake.paired == [red.address])
+}
+
+@Test func forgetsNothingWhenThereIsNothingToForget() {
+    let fake = Fake()
+    fake.paired = []
+    #expect(fake.run(goal: .forgotten).outcome.message.contains("nothing to forget"))
+    #expect(fake.forgets == 0)
+}
+
+@Test func forgetsOnlyIfNecessaryToPair() {
+    let connected = Fake()
+    connected.working = true
+    #expect(connected.run().outcome.message == "Blue XBox is paired and connected already.")
+    #expect(connected.forgets == 0 && connected.pairCount == 0)
+
+    let absent = Fake()
+    absent.paired = []
+    #expect(absent.run().outcome.ok)
+    #expect(absent.forgets == 0 && absent.pairCount == 1)
 }

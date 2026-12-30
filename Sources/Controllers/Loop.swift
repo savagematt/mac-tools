@@ -3,8 +3,8 @@
 // the real state, picks the one action that should bring it closer to the goal,
 // and looks again.
 //
-// The goals, in order: the old entry off every list and staying off, then the
-// controller paired and staying connected.
+// The goals, in order: the old entry off every list and staying off, then, unless
+// it's only to be forgotten, the controller paired and staying connected.
 import Foundation
 
 /// How long the old entry must stay away to count as gone.
@@ -20,8 +20,16 @@ let unknownScans = 2
 /// Without a sign of the controller, so that it doesn't scan for ever.
 let patienceSeconds = 900.0
 
+public enum Goal: Sendable {
+    /// Off every list, and staying off.
+    case forgotten
+    /// Paired and staying connected. Forgets an old entry first if there is one.
+    case paired
+}
+
 /// What is known at one moment: what macOS says, and what has happened so far.
 struct State {
+    var goal = Goal.paired
     var now = 0.0
     var problem: String?
     /// The controller's address, and any other that pairing was tried with.
@@ -50,6 +58,7 @@ enum Action: Equatable {
     case pair(Controller, method: Int)
     case connect(String)
     case finish(String)
+    case finishForgotten
     case giveUp
 }
 
@@ -72,6 +81,7 @@ func decide(_ s: State) -> (action: Action, why: String) {
     guard let gone = s.goneSince, s.now - gone >= goneSeconds else {
         return (.wait(1), "no old entry, seeing if it stays away")
     }
+    if s.goal == .forgotten { return (.finishForgotten, "no list has it") }
 
     if let visible = s.visible {
         // The way that has failed least lately.
@@ -82,11 +92,12 @@ func decide(_ s: State) -> (action: Action, why: String) {
     return (.scan, "nothing is in the way")
 }
 
-/// Runs until the controller stays connected or `cancelled`. `known` are all the
+/// Runs until the goal is reached or `cancelled`. `known` are all the
 /// controllers with names, so that the wrong one isn't used.
-public func repair(_ system: ControllerSystem, _ wanted: Controller, known: [Controller],
+public func repair(_ system: ControllerSystem, _ wanted: Controller, known: [Controller], goal: Goal = .paired,
                    cancelled: @escaping () -> Bool, report: @escaping (RepairEvent) -> Void) -> RepairOutcome {
     var loop = Loop(system: system, wanted: wanted, known: known, report: report)
+    loop.state.goal = goal
     while !cancelled() {
         loop.observe()
         if let outcome = loop.act() { return outcome }
@@ -123,9 +134,9 @@ private struct Loop {
         if seen != lastSeen { log("State: \(seen)") }
         lastSeen = seen
 
-        // An old entry that comes back working is as good as a new one.
-        if state.ours == nil, cleared, let s = state.statuses[wanted.address], s.paired, s.connected {
-            log("It came back by itself, connected")
+        // An old entry that works is as good as a new one.
+        if state.goal == .paired, state.ours == nil, let s = state.statuses[wanted.address], s.paired, s.connected {
+            log(cleared ? "It came back by itself, connected" : "It’s already connected")
             (state.ours, state.pairedAt, state.pairFailed) = (wanted.address, state.now, false)
         }
         if let ours = state.ours, let s = state.statuses[ours] {
@@ -215,9 +226,13 @@ private struct Loop {
         case .finish(let address):
             let named = system.rename(address, to: wanted.name)
             log(named ? "Named it \(wanted.name)" : "macOS didn’t keep the name \(wanted.name)")
-            return RepairOutcome(ok: true, message: "\(wanted.name) is paired and connected, after \(tally)."
+            return RepairOutcome(ok: true, message: "\(wanted.name) is paired and connected\(forgets + pairings == 0 ? " already" : ", after \(tally)")."
                 + (named ? "" : " macOS lists it under its original name."),
                 controller: Controller(address: address, name: wanted.name))
+
+        case .finishForgotten:
+            return RepairOutcome(ok: true, message: forgets == 0 ? "\(wanted.name) wasn’t on any list, so there was nothing to forget."
+                : "\(wanted.name) is forgotten, after \(tally).", controller: nil)
 
         case .giveUp:
             return RepairOutcome(ok: false, message: "Gave up after 15 minutes without seeing \(wanted.name) in pairing mode. It’s forgotten, so just try again.", controller: nil)
@@ -249,13 +264,13 @@ private struct Loop {
         case .scan: "scan"
         case .pair(let c, let method): "pair with \(c.address) by \(system.pairMethods[method])"
         case .connect(let address): "connect to \(address)"
-        case .finish: "finish"
+        case .finish, .finishForgotten: "finish"
         case .giveUp: "give up"
         }
     }
 
     private var tally: String {
-        "\(forgets) \(forgets == 1 ? "try" : "tries") at forgetting and \(pairings) at pairing"
+        "\(forgets) \(forgets == 1 ? "try" : "tries")" + (state.goal == .paired ? " at forgetting and \(pairings) at pairing" : "")
     }
 
     func stopped() -> RepairOutcome {
