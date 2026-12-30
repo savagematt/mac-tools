@@ -75,8 +75,10 @@ macOS lets only its own software forget these controllers, so MacTools presses
 the buttons in System Settings for you. It needs **Privacy & Security →
 Accessibility** for that, which macOS 27 calls System & App Protection
 Override. From macOS 27.3 apps can't pop up a request for it: MacTools shows how
-to add it to that list with **+**, for System Settings only. It confirms only a
-question that names the controller.
+to add it to that list with **+**. It has to be **Override System Protections**,
+which covers the whole Mac: with **Choose Apps**, macOS 27.3.1 still hides the
+list of devices. Remove it whenever you aren't moving controllers. MacTools
+confirms only a question that names the controller.
 
 Pair a new controller in System Settings the first time. From then on MacTools
 remembers its name and address, even while it's forgotten.

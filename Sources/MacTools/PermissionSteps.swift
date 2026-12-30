@@ -4,72 +4,35 @@ import SwiftUI
 
 struct PermissionSteps: View {
     let page: String
-    /// The path of a part of System Settings still to be allowed, once the rest is.
-    var extra: String?
     let open: () -> Void
     var picture: (String) -> NSImage? = { Bundle.main.image(forResource: $0) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            if let extra { extraSteps(extra) } else { firstSteps }
+            steps
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
     }
 
-    @ViewBuilder private var firstSteps: some View {
+    @ViewBuilder private var steps: some View {
+        Label("This lets MacTools control your whole Mac, not just Bluetooth. macOS offers a narrower choice, **Choose Apps**, but with it macOS hides the list of Bluetooth devices, so MacTools can’t press Forget. You can remove the permission again whenever you’re not moving controllers.",
+              systemImage: "exclamationmark.triangle.fill")
+            .fixedSize(horizontal: false, vertical: true)
         step(1, "Open **\(page)** in System Settings.") {
             Button("Open the page", action: open)
+            note("Is MacTools already in the list? Select it and press **−** to remove it first.")
         }
         step(2, "Press **+** at the bottom of the list. In the menu, under **Recently Requested**, choose **MacTools**.") {
             image("permission-list")
             note("Not in the menu? Press **Choose App…** and pick MacTools from your Applications folder.")
         }
-        step(3, "Press **Choose Apps**.") {
-            image("permission-choose")
-            Label("Don’t press **Override System Protections**. It gives MacTools your whole Mac, which it doesn’t need. If you see a red warning sign, press Cancel and go back to step 2.",
-                  systemImage: "exclamationmark.octagon.fill")
-                .foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+        step(3, "Press **Override System Protections**, on the left.") {
+            image("permission-override")
         }
-        step(4, "Press the **+** in this window, and choose **System Settings**.") {
-            image("permission-apps")
-            note("It’s in the Applications folder. No other app is needed.")
-        }
-        step(5, "Set the menu beside System Settings to **Always**, then press **Done**.") {
-            note("MacTools notices and carries on by itself.")
-        }
-    }
-
-    @ViewBuilder private func extraSteps(_ path: String) -> some View {
-        Text("System Settings is allowed. The list of devices in it is a program of its own, and macOS wants that allowed too.")
-            .fixedSize(horizontal: false, vertical: true)
-        step(1, "Open **\(page)**. Find **MacTools** in the list and click the **ⓘ** beside it.") {
-            Button("Open the page", action: open)
-            note("Don’t press the **+** under this list. That one is for apps that control others, and here that’s MacTools.")
-        }
-        step(2, "Copy this path.") {
-            Text(path).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
-            Button("Copy path") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(path, forType: .string)
-            }
-        }
-        step(3, "Check that the window’s title is **MacTools**, then press the **+** inside it.") {
-            image("permission-apps")
-        }
-        step(4, "In the window to choose an app, press **⌘⇧G**, paste the path, press **Return**, then **Open**.") {
-            note("**com.apple.BluetoothSettings** appears in the MacTools window.")
-        }
-        step(5, "Set the menu beside it to **Always**, so the window looks like this, then press **Done**.") {
-            image("permission-both")
-            note("MacTools notices and carries on by itself.")
-        }
-        VStack(alignment: .leading, spacing: 8) {
-            Label("If the title is com.apple.BluetoothSettings, it’s the wrong way round: that lets Bluetooth control MacTools. Press Done, select com.apple.BluetoothSettings in the list, press **−** to remove it, and go back to step 1.",
-                  systemImage: "xmark.octagon.fill")
-                .foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
-            image("permission-wrong-way")
+        step(4, "macOS warns you again and lists what this allows. Accept it to go on.") {
+            note("MacTools notices and carries on by itself. If it doesn’t, choose **Quit MacTools** in its menu bar menu and open it again.")
         }
     }
 

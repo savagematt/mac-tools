@@ -12,8 +12,7 @@ struct ControllersView: View {
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if let message = model.message { status(message) }
                 if model.needsPermission && SettingsClicker.addedByHand {
-                    PermissionSteps(page: SettingsClicker.permissionPage, extra: SettingsClicker.pageHidden ? SettingsClicker.pagePath : nil,
-                                    open: model.askForPermission)
+                    PermissionSteps(page: SettingsClicker.permissionPage, open: model.askForPermission)
                 }
                 if !model.log.isEmpty { log }
                 if model.controllers.isEmpty {

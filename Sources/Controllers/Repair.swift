@@ -45,8 +45,8 @@ public protocol ControllerSystem {
     func problem() -> String?
     func status(_ address: String) -> ControllerStatus
     func forget(_ address: String, log: (String) -> Void)
-    /// Devices ready to pair. Returns early once `address` is seen.
-    func scan(for address: String, seconds: Double) -> [Controller]
+    /// Devices ready to pair. Returns early once `wanted` is seen.
+    func scan(for wanted: Controller, seconds: Double, log: (String) -> Void) -> [Controller]
     /// The ways there are to pair; which one works varies.
     var pairMethods: [String] { get }
     /// Pairs with a device from the last scan. False if that failed.

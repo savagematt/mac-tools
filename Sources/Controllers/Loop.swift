@@ -190,11 +190,12 @@ private struct Loop {
                 state.searchingSince = state.now
                 say(ask)
             }
-            look(system.scan(for: wanted.address, seconds: scanSeconds))
+            look(system.scan(for: wanted, seconds: scanSeconds, log: { log("  " + $0) }))
 
         case .pair(let target, let method):
             pairings += 1
-            say("Found it. Pairing, try \(pairings)…")
+            // macOS can offer to connect a controller that isn't in pairing mode.
+            say("Found it. Pairing, try \(pairings)…" + (pairings > 1 ? " \(ask)" : ""))
             let ok = system.pair(target, method: method, log: { log("  " + $0) })
             // Until it proves steady, which ends the loop.
             state.misses[method] += 1

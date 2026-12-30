@@ -62,7 +62,7 @@ final class RealControllers: ControllerSystem {
             return "MacTools isn’t allowed to use Bluetooth. Allow it in System Settings → Privacy & Security → Bluetooth."
         }
         if !SettingsClicker.allowed {
-            if SettingsClicker.pageHidden { return "MacTools can open the Bluetooth page, but needs permission to see what’s on it." }
+            if SettingsClicker.pageHidden { return "MacTools can open the Bluetooth page, but macOS won’t let it see the devices there without Override System Protections." }
             return "MacTools needs permission to press Forget in System Settings for you. Allow it in Privacy & Security → \(SettingsClicker.permissionPage)."
         }
         return main {
@@ -110,8 +110,8 @@ final class RealControllers: ControllerSystem {
         _ = settings.forget(name, log: log)
     }
 
-    func scan(for address: String, seconds: Double) -> [Controller] {
-        let search = Search(wanted: address)
+    func scan(for wanted: Controller, seconds: Double, log: (String) -> Void) -> [Controller] {
+        let search = Search(wanted: wanted.address)
         let inquiry = main { () -> IOBluetoothDeviceInquiry? in
             guard let i = IOBluetoothDeviceInquiry(delegate: search) else { return nil }
             // Newer Xbox controllers are Low Energy, older ones Classic.
@@ -121,26 +121,36 @@ final class RealControllers: ControllerSystem {
             i.start()
             return i
         }
-        _ = search.seen.wait(timeout: .now() + seconds)
+        // The Bluetooth page often lists a controller that the search above misses.
+        let end = now() + seconds
+        var onPage = false
+        repeat {
+            onPage = settings.offers(wanted.name, log: log)
+            if onPage { log("System Settings offers to connect it") }
+        } while !onPage && search.seen.wait(timeout: .now() + 1) == .timedOut && now() < end
         return main {
             inquiry?.stop()
             inquiry?.delegate = nil
             found = search.devices
             for (address, device) in found { note(device, address) }
-            return found.map { Controller(address: $0.key, name: $0.value.name ?? "") }
+            var all = found.map { Controller(address: $0.key, name: $0.value.name ?? "") }
+            if onPage && found[wanted.address] == nil { all.append(wanted) }
+            return all
         }
     }
 
-    let pairMethods = ["IOBluetooth", "Connect in System Settings"]
+    let pairMethods = ["Connect in System Settings", "IOBluetooth"]
 
     func pair(_ controller: Controller, method: Int, log: (String) -> Void) -> Bool {
-        if method == 1 {
+        // Only the page has seen it, if it isn't in `found`.
+        if method == 0 || found[controller.address] == nil {
             guard settings.connect(controller.name, log: log) else { return false }
-            for _ in 0..<20 {
+            let end = now() + 15
+            while now() < end {
                 if status(controller.address).paired { return true }
                 wait(seconds: 0.5)
             }
-            log("Not paired after 10 seconds")
+            log("Not paired after 15 seconds")
             return false
         }
         guard let device = found[controller.address] else {
@@ -318,7 +328,7 @@ final class ControllersModel: ObservableObject {
         log = []
         needsPermission = !SettingsClicker.allowed
         if needsPermission {
-            message = SettingsClicker.pageHidden ? "Waiting for one more permission" : "Waiting for your permission to control System Settings"
+            message = "Waiting for your permission to control System Settings"
             // Opening the page now would cover the steps to follow there.
             if !SettingsClicker.addedByHand { askForPermission() }
         }

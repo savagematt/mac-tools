@@ -49,7 +49,7 @@ private final class Fake: ControllerSystem {
             gone = (a, clock)
         }
     }
-    func scan(for a: String, seconds: Double) -> [Controller] {
+    func scan(for wanted: Controller, seconds: Double, log: (String) -> Void) -> [Controller] {
         defer { scanCount += 1 }
         clock += seconds
         return scans[min(scanCount, scans.count - 1)]
@@ -268,4 +268,14 @@ private final class Fake: ControllerSystem {
     #expect(merge(remembered: [blue], paired: [original(blue.address), red]) == [blue, red])
     let renamed = Controller(address: blue.address, name: "Navy")
     #expect(merge(remembered: [blue], paired: [renamed]) == [renamed])
+}
+
+/// System Settings can offer a controller that isn't in pairing mode.
+@Test func remindsAboutThePairButtonWhenPairingFails() {
+    let fake = Fake()
+    fake.refusals = 1
+    let r = fake.run()
+    #expect(r.outcome.ok)
+    #expect(r.status.contains("Found it. Pairing, try 1…"))
+    #expect(r.status.contains { $0.hasPrefix("Found it. Pairing, try 2… Hold the small pair button") })
 }

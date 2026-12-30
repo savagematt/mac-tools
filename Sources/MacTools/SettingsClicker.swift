@@ -8,7 +8,7 @@ final class SettingsClicker {
     private static let bundle = "com.apple.systempreferences"
     /// Draws what's on the Bluetooth page, and from macOS 27.3 is allowed separately.
     private static let pageBundle = "com.apple.BluetoothSettings"
-    static let pagePath = "/System/Library/ExtensionKit/Extensions/Bluetooth.appex"
+    private static let pagePath = "/System/Library/ExtensionKit/Extensions/Bluetooth.appex"
     private static let page = URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings")!
 
     /// From macOS 27.3 an app can be allowed to control only chosen apps, and
@@ -27,17 +27,19 @@ final class SettingsClicker {
         return AXIsProcessTrustedWithOptions(options as CFDictionary)
     }
 
-    /// To control every app, or just System Settings.
+    /// To control every app. Just System Settings and the Bluetooth page's own
+    /// program ought to do, but macOS 27.3.1 allows that and then refuses to say
+    /// what's on the page. It counts until that's seen to happen.
     static var allowed: Bool {
         guard targetOption != nil else { return AXIsProcessTrusted() }
-        if allApps.map({ check($0) }) ?? false { return true }
-        return check(bundle) && !pageHidden
+        return allAllowed || check(bundle) && !foundPageEmpty
     }
 
-    /// Whether the page had nothing on it for want of permission. Only what was
-    /// seen counts, in case a macOS doesn't need this.
+    private static var allAllowed: Bool { allApps.map { check($0) } ?? false }
+
+    /// Whether the page had nothing on it for want of permission.
     private static var foundPageEmpty = false
-    static var pageHidden: Bool { foundPageEmpty && targetOption != nil && check(bundle) && !check(pageBundle) }
+    static var pageHidden: Bool { foundPageEmpty && targetOption != nil && check(bundle) && !allAllowed }
 
     /// Whether the user has to add MacTools to the page's list with +. From macOS
     /// 27.3 asking shows nothing, and at most puts MacTools in that button's menu.
@@ -49,7 +51,7 @@ final class SettingsClicker {
     }
 
     static func askForPermission() {
-        _ = check(pageHidden ? pageBundle : bundle, prompt: true)
+        _ = check(allApps ?? bundle, prompt: true)
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
     }
 
@@ -84,6 +86,12 @@ final class SettingsClicker {
 
     func connect(_ name: String, log: (String) -> Void) -> Bool {
         run(log) { items, _ in connectStep(items, name: name, labels: self.labels) }
+    }
+
+    /// Whether the page has a Connect button for it now.
+    func offers(_ name: String, log: (String) -> Void) -> Bool {
+        guard let app = open(log), case .connect = connectStep(read(app).items, name: name, labels: labels) else { return false }
+        return true
     }
 
     private func run(_ log: (String) -> Void, _ choose: ([ScreenItem], Bool) -> PageStep) -> Bool {
