@@ -124,7 +124,7 @@ final class SettingsClicker {
                 // The page can still be loading.
                 if missing < 3 { continue }
                 log("Settings: \(why)")
-                if !items.contains(where: { $0.role == "AXStaticText" && !$0.texts.contains(pageTitle) }) {
+                if !hasContent(items) {
                     Self.foundPageEmpty = true
                     log("  The page looks empty. Allowed to control: \(Self.access)")
                 }
@@ -138,6 +138,11 @@ final class SettingsClicker {
         log("Settings: gave up after 60 looks at the page")
         restart = true
         return false
+    }
+
+    /// Whether there's any text besides the page's title.
+    private func hasContent(_ items: [ScreenItem]) -> Bool {
+        items.contains { $0.role == "AXStaticText" && !$0.texts.contains(pageTitle) }
     }
 
     /// Whether the last try got nowhere although the page was open.
@@ -220,15 +225,46 @@ final class SettingsClicker {
         return CGRect(origin: p, size: s)
     }
 
-    /// Everything in the window except the sidebar.
+    /// The program that draws the page. It isn't an app, so it's found by its path.
+    private func pagePrograms() -> [pid_t] {
+        var pids = [pid_t](repeating: 0, count: 8192)
+        let n = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+        return pids.prefix(max(0, Int(n))).filter { $0 > 0 && path($0).hasPrefix(Self.pagePath + "/") }
+    }
+
+    private func path(_ pid: pid_t) -> String {
+        var path = [CChar](repeating: 0, count: 4096)
+        return proc_pidpath(pid, &path, UInt32(path.count)) > 0 ? String(cString: path) : ""
+    }
+
+    private func pid(_ e: AXUIElement) -> pid_t {
+        var p: pid_t = 0
+        AXUIElementGetPid(e, &p)
+        return p
+    }
+
+    /// Places on the page, to the right of the sidebar.
+    private func points(_ window: CGRect) -> [CGPoint] {
+        guard window.width > 300 else { return [] }
+        return [0.2, 0.4, 0.6, 0.8].map { CGPoint(x: window.minX + 230 + (window.width - 230) / 2, y: window.minY + window.height * $0) }
+    }
+
+    private func element(at p: CGPoint, in app: AXUIElement) -> (AXError, AXUIElement?) {
+        var e: AXUIElement?
+        let error = AXUIElementCopyElementAtPosition(app, Float(p.x), Float(p.y), &e)
+        return (error, e)
+    }
+
+    /// Everything on the page, but not the sidebar.
     private func read(_ app: AXUIElement) -> (items: [ScreenItem], elements: [AXUIElement]) {
         AXUIElementSetMessagingTimeout(app, 2)
         var items: [ScreenItem] = [], elements: [AXUIElement] = []
+        var seen: Set<AXUIElement> = []
 
         /// Returns the texts found, for the button they're in.
         @discardableResult
         func visit(_ e: AXUIElement, _ depth: Int, _ window: CGRect) -> [String] {
-            guard depth < 40, items.count < 2000 else { return [] }
+            guard depth < 40, items.count < 2000, seen.insert(e).inserted else { return [] }
             let role = value(e, kAXRoleAttribute) as? String ?? ""
             let f = frame(e)
             // The sidebar names the user's account.
@@ -242,29 +278,83 @@ final class SettingsClicker {
             if role == "AXButton" || role == "AXMenuItem" { items[index].texts = texts }
             return texts
         }
-        for w in value(app, kAXWindowsAttribute) as? [AXUIElement] ?? [] { visit(w, 0, frame(w)) }
+        let windows = value(app, kAXWindowsAttribute) as? [AXUIElement] ?? []
+        for w in windows { visit(w, 0, frame(w)) }
         // A shortcut menu can hang off the app instead of the window.
         for c in value(app, kAXChildrenAttribute) as? [AXUIElement] ?? [] where value(c, kAXRoleAttribute) as? String == "AXMenu" {
             visit(c, 0, .null)
         }
+        // System Settings' window can leave out what the page's own program draws
+        // in it, so ask that program too.
+        let programs = pagePrograms().map { AXUIElementCreateApplication($0) }
+        for program in programs {
+            AXUIElementSetMessagingTimeout(program, 2)
+            for name in [kAXWindowsAttribute, kAXChildrenAttribute] {
+                for c in value(program, name) as? [AXUIElement] ?? [] { visit(c, 0, .null) }
+            }
+        }
+        // Failing that, start from whatever is at a point on the page.
+        if !hasContent(items) {
+            for w in windows {
+                for p in points(frame(w)) {
+                    for source in [app] + programs {
+                        guard var top = element(at: p, in: source).1, !seen.contains(top) else { continue }
+                        for _ in 0..<40 {
+                            guard let v = value(top, kAXParentAttribute), CFGetTypeID(v) == AXUIElementGetTypeID() else { break }
+                            let parent = v as! AXUIElement
+                            if seen.contains(parent) || value(parent, kAXRoleAttribute) as? String == kAXApplicationRole { break }
+                            top = parent
+                        }
+                        visit(top, 0, .null)
+                    }
+                }
+            }
+        }
         return (items, elements)
     }
 
-    /// Logs which programs' parts of the window can't be read.
+    /// Logs what can't be read, and what each way of reading the page gives.
     private func refusals(_ app: AXUIElement, _ log: (String) -> Void) {
-        var seen: [String: Int] = [:]
-        func visit(_ e: AXUIElement, _ depth: Int) {
-            guard depth < 40 else { return }
-            var v: CFTypeRef?, pid: pid_t = 0
-            AXUIElementGetPid(e, &pid)
-            let error = AXUIElementCopyAttributeValue(e, kAXChildrenAttribute as CFString, &v)
-            var path = [CChar](repeating: 0, count: 4096)
-            let who = proc_pidpath(pid, &path, UInt32(path.count)) > 0 ? String(cString: path) : "process \(pid)"
-            seen["\((who as NSString).lastPathComponent): \(error == .success ? "read" : "error \(error.rawValue)")", default: 0] += 1
-            for c in v as? [AXUIElement] ?? [] { visit(c, depth + 1) }
+        func who(_ e: AXUIElement) -> String { "\((path(pid(e)) as NSString).lastPathComponent) (\(pid(e)))" }
+        func about(_ e: AXUIElement) -> String {
+            let f = frame(e)
+            let roles = [kAXRoleAttribute, kAXSubroleAttribute].map { value(e, $0) as? String ?? "-" }.joined(separator: "/")
+            return "\(roles) of \(who(e))" + (f.isEmpty ? "" : " at \(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))")
         }
-        visit(app, 0)
-        log("  Parts by program: " + seen.sorted { $0.key < $1.key }.map { "\($0.key) x\($0.value)" }.joined(separator: ", "))
+        var counts: [String: Int] = [:], refused: [String] = []
+        func visit(_ e: AXUIElement, _ parents: [AXUIElement]) {
+            guard parents.count < 40 else { return }
+            var v: CFTypeRef?
+            let error = AXUIElementCopyAttributeValue(e, kAXChildrenAttribute as CFString, &v)
+            counts["\(who(e)): \(error == .success ? "read" : "error \(error.rawValue)")", default: 0] += 1
+            if error == .apiDisabled || error == .cannotComplete || error == .failure {
+                var names: CFArray?
+                let e2 = AXUIElementCopyAttributeNames(e, &names)
+                refused.append("  Refused, error \(error.rawValue): \(about(e)), in \(parents.last.map(about) ?? "nothing"); attributes: error \(e2.rawValue), \(names as? [String] ?? [])")
+            }
+            for c in v as? [AXUIElement] ?? [] { visit(c, parents + [e]) }
+        }
+        visit(app, [])
+        let programs = pagePrograms().map { AXUIElementCreateApplication($0) }
+        log("  The page’s own programs running: \(programs.count)")
+        for p in programs {
+            for name in [kAXRoleAttribute, kAXWindowsAttribute, kAXChildrenAttribute] {
+                var v: CFTypeRef?
+                let error = AXUIElementCopyAttributeValue(p, name as CFString, &v)
+                log("  \(who(p)) \(name): error \(error.rawValue)" + ((v as? [AXUIElement]).map { ", \($0.count) parts" } ?? ""))
+            }
+            visit(p, [])
+        }
+        log("  Parts by program: " + counts.sorted { $0.key < $1.key }.map { "\($0.key) x\($0.value)" }.joined(separator: ", "))
+        refused.prefix(10).forEach(log)
+        for w in value(app, kAXWindowsAttribute) as? [AXUIElement] ?? [] {
+            for p in points(frame(w)) {
+                for (name, source) in [("System Settings", app)] + programs.map({ ("the page", $0) }) + [("the whole screen", AXUIElementCreateSystemWide())] {
+                    let (error, e) = element(at: p, in: source)
+                    log("  At \(Int(p.x)),\(Int(p.y)), asking \(name): error \(error.rawValue)" + (e.map { ", \(about($0))" } ?? ""))
+                }
+            }
+        }
     }
 
     /// Logs the page's layout, to see why something wasn't found on it.

@@ -60,7 +60,8 @@ struct PermissionSteps: View {
         step(4, "In the window to choose an app, press **⌘⇧G**, paste the path, press **Return**, then **Open**.") {
             note("**com.apple.BluetoothSettings** appears in the MacTools window.")
         }
-        step(5, "Set the menu beside it to **Always**, then press **Done**.") {
+        step(5, "Set the menu beside it to **Always**, so the window looks like this, then press **Done**.") {
+            image("permission-both")
             note("MacTools notices and carries on by itself.")
         }
         VStack(alignment: .leading, spacing: 8) {
