@@ -341,16 +341,25 @@ final class ControllersModel: ObservableObject {
     @Published private(set) var log: [LogLine] = []
     /// Waiting to be allowed to press buttons in System Settings.
     @Published private(set) var needsPermission = false
+    @Published private(set) var refreshing = false
     private var stopFlag = Flag()
 
+    /// Also picks up controllers paired in System Settings since the last time.
     func reload() {
+        refreshing = true
         Task.detached {
             let (all, paired) = RememberedControllers.update()
             await MainActor.run {
                 self.controllers = all
                 self.paired = paired
+                self.refreshing = false
             }
         }
+    }
+
+    /// Left alone during a run, which reloads the list when it ends.
+    func refresh() {
+        if current == nil && !refreshing { reload() }
     }
 
     func repair(_ controller: Controller, goal: Goal) {

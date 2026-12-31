@@ -7,7 +7,11 @@ struct ControllersView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Controllers").font(.title2.weight(.semibold))
+                HStack {
+                    Text("Controllers").font(.title2.weight(.semibold))
+                    Spacer()
+                    refreshButton
+                }
                 Text("When a controller has been used with another machine, **Re-pair** forgets its old entry here, if there is one, and pairs again until it stays connected. **Forget** only forgets it. Both keep retrying until it works or you press Stop. It works by pressing the buttons in System Settings, and may move the pointer for a moment, so leave its window alone meanwhile. Have only one controller in pairing mode at a time.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if let message = model.message { status(message) }
@@ -16,7 +20,7 @@ struct ControllersView: View {
                 }
                 if !model.log.isEmpty { log }
                 if model.controllers.isEmpty {
-                    Text("No controllers yet. Pair one in System Settings the first time, and it will be listed here from then on.")
+                    Text("No controllers yet. Pair one in System Settings the first time, and it will be listed here from then on. If it isn’t, press Refresh.")
                         .foregroundStyle(.secondary)
                 }
                 ForEach(model.controllers) { c in
@@ -28,7 +32,21 @@ struct ControllersView: View {
             .frame(maxWidth: 640)
             .frame(maxWidth: .infinity)
         }
-        .onAppear(perform: model.reload)
+        .onAppear(perform: model.refresh)
+        // Such as on coming back from pairing one in System Settings.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.refresh() }
+    }
+
+    private var refreshButton: some View {
+        Button(action: model.refresh) {
+            if model.refreshing {
+                HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Refreshing…") }
+            } else {
+                Label("Refresh", systemImage: "arrow.clockwise")
+            }
+        }
+        .disabled(model.refreshing || model.current != nil)
+        .help("Look for controllers paired since this list was read")
     }
 
     private var log: some View {

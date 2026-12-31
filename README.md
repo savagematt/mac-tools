@@ -88,7 +88,8 @@ says otherwise and tries to connect the controller anyway, or reopens System
 Settings and starts afresh.
 
 Pair a new controller in System Settings the first time. From then on MacTools
-remembers its name and address, even while it's forgotten.
+remembers its name and address, even while it's forgotten. The list is read again
+when you come back to MacTools, or press **Refresh**.
 
 ## Moonlight
 
