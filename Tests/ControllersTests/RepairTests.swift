@@ -44,15 +44,22 @@ private final class Fake: ControllerSystem {
             paired.insert(a)
         }
         let connected = paired.contains(a) && forgets == 0 && working || paired.contains(a) && pairCount > refusals && (pairCount > refusals + drops || clock < pairedAt + 3)
-        return ControllerStatus(pairedIn: paired.contains(a) ? ["a list"] : [], connectedIn: connected ? ["a source"] : [],
+        return ControllerStatus(pairedIn: (paired.contains(a) ? ["a list"] : []) + stubborn, connectedIn: connected ? ["a source"] : [],
                                 leftIn: leavesEntry && !paired.contains(a) ? ["a slow list"] : [])
     }
-    func forget(_ a: String, log: (String) -> Void) {
+    /// Lists that never take it off, and whether macOS can be asked to.
+    var stubborn: [String] = []
+    var reachable = true
+    var refreshes = 0
+    func refresh(log: (String) -> Void) { refreshes += 1 }
+    func forget(_ a: String, log: (String) -> Void) -> Bool {
         forgets += 1
+        guard reachable else { return false }
         if forgets >= forgetsNeeded {
             paired.remove(a)
             gone = (a, clock)
         }
+        return true
     }
     func scan(for wanted: Controller, seconds: Double, log: (String) -> Void) -> [Controller] {
         defer { scanCount += 1 }
@@ -62,6 +69,8 @@ private final class Fake: ControllerSystem {
     func pair(_ c: Controller, method: Int, log: (String) -> Void) -> Bool {
         let a = c.address
         if let workingMethod, method != workingMethod { return false }
+        // The old pairing is really still there.
+        if forgets < forgetsNeeded && paired.contains(a) { return false }
         pairCount += 1
         pairedAt = clock
         gone = nil
@@ -77,7 +86,9 @@ private final class Fake: ControllerSystem {
 
     func run(_ c: Controller = blue, goal: Goal = .paired, cancelled: @escaping () -> Bool = { false }) -> (outcome: RepairOutcome, status: [String], log: [String]) {
         var status: [String] = [], log: [String] = []
-        let outcome = repair(self, c, known: [blue, red], goal: goal, cancelled: cancelled) {
+        let outcome = repair(self, c, known: [blue, red], goal: goal,
+                             // Not for ever, if the loop is broken.
+                             cancelled: { cancelled() || self.clock > 20000 }) {
             switch $0 {
             case .status(let s): status.append(s)
             case .log(let s): log.append(s)
@@ -99,10 +110,10 @@ private final class Fake: ControllerSystem {
 
 @Test func keepsForgettingForAsLongAsItTakes() {
     let fake = Fake()
-    fake.forgetsNeeded = 60
+    fake.forgetsNeeded = 40
     let r = fake.run()
     #expect(r.outcome.ok)
-    #expect(fake.forgets >= 60)
+    #expect(fake.forgets >= 40)
     #expect(r.log.contains { $0.contains("Still listed") })
 }
 
@@ -343,4 +354,40 @@ private final class Fake: ControllerSystem {
     fake.workingMethod = 9
     #expect(fake.run().outcome.message.contains("Gave up after 15 minutes"))
     #expect(fake.forgets == 1)
+}
+
+@Test func doubtsAListThatForgettingDoesNotChange() {
+    let fake = Fake()
+    fake.stubborn = ["a wrong list"]
+    let r = fake.run()
+    #expect(r.outcome.ok)
+    // The first changed something, the next three didn't.
+    #expect(fake.forgets == 1 + futileTries)
+    #expect(fake.pairCount == 1 && fake.refreshes == 1)
+    #expect(r.log.contains { $0.hasPrefix("Stuck: 3 tries at forgetting") && $0.hasSuffix("a wrong list") })
+}
+
+@Test func neverSaysForgottenOnDoubtAlone() {
+    let fake = Fake()
+    fake.stubborn = ["a wrong list"]
+    let r = fake.run(goal: .forgotten, cancelled: { fake.forgets >= 20 })
+    #expect(!r.outcome.ok && r.outcome.message.contains("still paired"))
+    #expect(fake.refreshes >= 5)
+}
+
+@Test func doesNotDoubtTheListsWhenMacOSWasNotEvenAsked() {
+    let fake = Fake()
+    fake.reachable = false
+    _ = fake.run(cancelled: { fake.forgets >= 20 })
+    #expect(fake.pairCount == 0 && fake.refreshes >= 5)
+}
+
+@Test func believesTheListsAgainWhenDoubtDoesNotHelp() {
+    let fake = Fake()
+    fake.stubborn = ["a wrong list"]
+    fake.workingMethod = 9
+    let r = fake.run()
+    #expect(r.outcome.message.contains("Gave up after 15 minutes"))
+    #expect(r.log.contains { $0.contains("Believing every list again") })
+    #expect(fake.forgets > 1 + futileTries)
 }

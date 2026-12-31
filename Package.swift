@@ -11,7 +11,7 @@ let package = Package(
         .target(name: "Moonlight"),
         .executableTarget(name: "MacTools", dependencies: ["Controllers", "DiskHistCore", "MicHistory", "Moonlight"],
                           swiftSettings: [.swiftLanguageMode(.v5)]),
-        .testTarget(name: "ControllersTests", dependencies: ["Controllers"]),
+        .testTarget(name: "ControllersTests", dependencies: ["Controllers"], exclude: ["Logs"]),
         .testTarget(name: "DiskHistCoreTests", dependencies: ["DiskHistCore"]),
         .testTarget(name: "MicHistoryTests", dependencies: ["MicHistory"]),
         .testTarget(name: "MoonlightTests", dependencies: ["Moonlight"]),

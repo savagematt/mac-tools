@@ -222,6 +222,8 @@ final class SettingsClicker {
 
     /// Whether the last try got nowhere although the page was open.
     private var restart = false
+    /// Quits System Settings before it's next used.
+    func startAfresh() { restart = true }
 
     private func running() -> NSRunningApplication? {
         DispatchQueue.main.sync { NSRunningApplication.runningApplications(withBundleIdentifier: Self.bundle).first { !$0.isTerminated } }

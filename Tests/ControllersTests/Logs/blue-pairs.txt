@@ -1,0 +1,14 @@
+    0.12  State: 00-00-00-00-00-01 not on any paired list; not connected
+    3.52  Step 4: scan, as nothing is in the way
+   15.67    Saw: nothing
+   15.76  Step 5: scan, as nothing is in the way
+   27.84    Saw: nothing
+   28.03  Step 6: scan, as nothing is in the way
+   40.19    Saw: nothing
+   40.44  Step 7: scan, as nothing is in the way
+   49.38    Saw: wanted
+   49.47  Step 8: pair with 00-00-00-00-00-01 by Connect in System Settings, as nothing is in the way and it’s in pairing mode
+   49.52    Settings: pressed Connect
+   50.35  State: 00-00-00-00-00-01 paired according to System Information; connected according to System Information
+   53.70  State: 00-00-00-00-00-01 paired according to IOBluetooth, the Low Energy list, System Information; connected according to IOBluetooth, System Information
+   55.92  WORKED

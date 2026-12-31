@@ -1,0 +1,67 @@
+    0.07  State: 00-00-00-00-00-01 paired according to IOBluetooth, the Low Energy list, System Information; not connected
+    0.07  Step 1: forget 00-00-00-00-00-01, as an old entry is listed
+    1.77    Settings: pressed Forget This Device
+    2.41    Settings: confirmed Forget Device, error -25205
+    8.27    Still listed after 4 seconds
+    8.38  State: 00-00-00-00-00-01 paired according to System Information; not connected
+    8.38  Step 2: forget 00-00-00-00-00-01, as an old entry is listed
+   10.42    Settings: pressed Forget This Device
+   11.45    Settings: confirmed Forget Device, error -25205
+   16.25    Still listed after 4 seconds
+   16.33  Step 3: forget 00-00-00-00-00-01, as an old entry is listed
+   16.89    Settings: pressed Forget This Device
+   17.54    Settings: confirmed Forget Device, error -25205
+   22.55    Still listed after 4 seconds
+   22.68  Step 4: forget 00-00-00-00-00-01, as an old entry is listed
+   24.72    Settings: pressed Forget This Device
+   25.74    Settings: confirmed Forget Device, error -25205
+   30.75    Still listed after 4 seconds
+   30.82  Step 5: forget 00-00-00-00-00-01, as an old entry is listed
+   31.36    Settings: pressed Forget This Device
+   32.01    Settings: confirmed Forget Device, error -25205
+   37.04    Still listed after 4 seconds
+   37.12  Step 6: forget 00-00-00-00-00-01, as an old entry is listed
+   39.08    Settings: pressed Forget This Device
+   40.10    Settings: confirmed Forget Device, error -25205
+   45.37    Still listed after 4 seconds
+   45.43  Step 7: forget 00-00-00-00-00-01, as an old entry is listed
+   46.03    Settings: pressed Forget This Device
+   46.67    Settings: confirmed Forget Device, error -25205
+   51.79    Still listed after 4 seconds
+   51.88  Step 8: forget 00-00-00-00-00-01, as an old entry is listed
+   53.86    Settings: pressed Forget This Device
+   54.90    Settings: confirmed Forget Device, error -25205
+   59.94    Still listed after 4 seconds
+   60.09  Step 9: forget 00-00-00-00-00-01, as an old entry is listed
+   60.77    Settings: pressed Forget This Device
+   61.44    Settings: confirmed Forget Device, error -25205
+   66.67    Still listed after 4 seconds
+   66.77  Step 10: forget 00-00-00-00-00-01, as an old entry is listed
+   68.72    Settings: pressed Forget This Device
+   69.76    Settings: confirmed Forget Device, error -25205
+   74.60    Still listed after 4 seconds
+   74.70  Step 11: forget 00-00-00-00-00-01, as an old entry is listed
+   75.30    Settings: pressed Forget This Device
+   75.95    Settings: confirmed Forget Device, error -25205
+   80.97    Still listed after 4 seconds
+   81.05  Step 12: forget 00-00-00-00-00-01, as an old entry is listed
+   82.98    Settings: pressed Forget This Device
+   84.02    Settings: confirmed Forget Device, error -25205
+   89.07    Still listed after 4 seconds
+   89.17  Step 13: forget 00-00-00-00-00-01, as an old entry is listed
+   89.70    Settings: pressed Forget This Device
+   90.33    Settings: confirmed Forget Device, error -25205
+   95.23    Still listed after 4 seconds
+   95.38  Step 14: forget 00-00-00-00-00-01, as an old entry is listed
+   97.43    Settings: pressed Forget This Device
+   98.45    Settings: confirmed Forget Device, error -25205
+  103.53    Still listed after 4 seconds
+  103.78  Step 15: forget 00-00-00-00-00-01, as an old entry is listed
+  104.41    Settings: pressed Forget This Device
+  105.05    Settings: confirmed Forget Device, error -25205
+  110.05    Still listed after 4 seconds
+  110.19  Step 16: forget 00-00-00-00-00-01, as an old entry is listed
+  115.87    Settings: pressed Forget This Device
+  116.90    Settings: confirmed Forget Device, error -25205
+  121.93    Still listed after 4 seconds
+  122.07  ENDED

@@ -97,28 +97,34 @@ final class RealControllers: ControllerSystem {
     }
 
     func status(_ address: String) -> ControllerStatus {
-        var s = main { () -> ControllerStatus in
-            var s = ControllerStatus(pairedIn: [], connectedIn: [])
+        var listed: [String] = [], connected: [String] = []
+        main {
             if let d = paired(address) {
-                s.pairedIn.append("IOBluetooth")
-                if d.isConnected() { s.connectedIn.append("IOBluetooth") }
+                listed.append("IOBluetooth")
+                if d.isConnected() { connected.append("IOBluetooth") }
             }
-            if lowEnergy(address) != nil { s.pairedIn.append("the Low Energy list") }
-            return s
+            if lowEnergy(address) != nil { listed.append("the Low Energy list") }
         }
         if let d = Self.profile().first(where: { $0.device.address == address }) {
-            if d.connected { s.connectedIn.append("System Information") }
-            // It's the last to notice that a pairing is deleted.
-            if s.paired || d.connected { s.pairedIn.append("System Information") } else { s.leftIn.append("System Information") }
+            listed.append(ControllerStatus.slowList)
+            if d.connected { connected.append(ControllerStatus.slowList) }
         }
-        return s
+        return ControllerStatus(listedIn: listed, connectedIn: connected)
     }
 
-    func forget(_ address: String, log: (String) -> Void) {
+    func forget(_ address: String, log: (String) -> Void) -> Bool {
         // The entry can be on one list and not another.
         guard let name = main({ paired(address)?.name }) ?? Self.profile().first(where: { $0.device.address == address })?.device.name
-        else { return log("No list gives its name, which is needed to find it in System Settings") }
-        _ = settings.forget(name, log: log)
+        else {
+            log("No list gives its name, which is needed to find it in System Settings")
+            return false
+        }
+        return settings.forget(name, log: log)
+    }
+
+    func refresh(log: (String) -> Void) {
+        log("Reopening System Settings before the next try")
+        settings.startAfresh()
     }
 
     func scan(for wanted: Controller, seconds: Double, log: (String) -> Void) -> [Controller] {

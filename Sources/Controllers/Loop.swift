@@ -17,6 +17,10 @@ let settleSeconds = 15.0
 let scanSeconds = 12.0
 /// Scans that see only an Xbox controller with an unknown address before using it.
 let unknownScans = 2
+/// How often something may change nothing before trying something else.
+let futileTries = 3
+/// How often to try pairing while not believing a list, before believing it again.
+let doubtingTries = 2
 /// Without pairing at all, so that it doesn't try for ever.
 let patienceSeconds = 900.0
 
@@ -115,6 +119,10 @@ private struct Loop {
     var cleared = false
     var unknown = 0
     var steps = 0, forgets = 0, pairings = 0
+    /// Tries in a row that changed nothing, or that didn't lead to a steady connection.
+    var futileForgets = 0, futilePairings = 0
+    /// Lists not believed, by address, as they go on showing what was forgotten.
+    var doubted: [String: Set<String>] = [:]
     var lastSeen = "", lastDecision = ""
 
     init(system: ControllerSystem, wanted: Controller, known: [Controller], report: @escaping (RepairEvent) -> Void) {
@@ -127,9 +135,18 @@ private struct Loop {
     func log(_ s: String) { report(.log(s)) }
     var ask: String { "Hold the small pair button on top of \(wanted.name) until the Xbox light flashes fast." }
 
+    private func status(_ address: String) -> ControllerStatus {
+        system.status(address).doubting(doubted[address] ?? [])
+    }
+
     mutating func observe() {
         state.problem = system.problem()
-        for address in state.statuses.keys { state.statuses[address] = system.status(address) }
+        for address in state.statuses.keys {
+            let raw = system.status(address)
+            // A list that takes it off is keeping up after all.
+            doubted[address]?.formIntersection(raw.pairedIn)
+            state.statuses[address] = status(address)
+        }
         state.now = system.now()
         let seen = state.statuses.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value.text)" }.joined(separator: " | ")
         if seen != lastSeen { log("State: \(seen)") }
@@ -190,12 +207,15 @@ private struct Loop {
         case .forget(let address):
             forgets += 1
             say("Forgetting \(wanted.name), try \(forgets)…")
-            system.forget(address, log: { log("  " + $0) })
-            for _ in 0..<8 where system.status(address).paired { system.wait(seconds: 0.5) }
-            let worked = !system.status(address).paired
+            let before = status(address)
+            let asked = system.forget(address, log: { log("  " + $0) })
+            for _ in 0..<8 where status(address).paired { system.wait(seconds: 0.5) }
+            let after = status(address), worked = !after.paired
             log(worked ? "  It’s off the lists" : "  Still listed after 4 seconds")
             if worked || state.ours != address { state.visible = nil }
             if worked && state.ours == address { startOver() }
+            futileForgets = after.pairedIn == before.pairedIn && !worked ? futileForgets + 1 : 0
+            if futileForgets >= futileTries { stuckForgetting(address, asked: asked, lists: after.pairedIn) }
 
         case .scan:
             if state.searchingSince == nil {
@@ -213,12 +233,15 @@ private struct Loop {
             state.misses[method] += 1
             state.pairFailed = !ok
             state.ours = target.address
-            state.statuses[target.address] = system.status(target.address)
+            state.statuses[target.address] = status(target.address)
             state.pairedAt = system.now()
             state.askedToConnect = state.pairedAt
             state.connectedSince = nil
             state.visible = nil
             if ok { state.searchingSince = nil }
+            futilePairings += 1
+            let doubting = doubted.values.contains { !$0.isEmpty }
+            if doubting && !ok ? futilePairings > doubtingTries : futilePairings > futileTries { stuckPairing() }
 
         case .connect(let address):
             state.askedToConnect = state.now
@@ -240,6 +263,31 @@ private struct Loop {
             return RepairOutcome(ok: false, message: "Gave up after 15 minutes, as \(wanted.name) didn’t pair. It’s forgotten, so just try again.", controller: nil)
         }
         return nil
+    }
+
+    /// macOS was asked to forget it, and nothing changed. Either the lists are wrong,
+    /// and pairing will work, or macOS or its Settings page needs starting afresh.
+    private mutating func stuckForgetting(_ address: String, asked: Bool, lists: [String]) {
+        futileForgets = 0
+        say("Forgetting \(wanted.name) isn’t changing anything, so trying something else…")
+        log("Stuck: \(futileTries) tries at forgetting changed nothing. Still in \(lists.joined(separator: ", "))")
+        // Only to pair. Saying that it's forgotten needs a list that agrees.
+        if asked && state.goal == .paired {
+            log("  No longer believing \(lists.joined(separator: ", ")). Trying to connect it as it is")
+            doubted[address, default: []].formUnion(lists)
+            futilePairings = 0
+        }
+        system.refresh(log: { log("  " + $0) })
+    }
+
+    private mutating func stuckPairing() {
+        log("Stuck: \(futilePairings - 1) tries at pairing didn’t last")
+        futilePairings = 1
+        if doubted.values.contains(where: { !$0.isEmpty }) {
+            log("  Believing every list again, as doubting them didn’t help")
+            doubted = [:]
+        }
+        system.refresh(log: { log("  " + $0) })
     }
 
     private mutating func look(_ found: [Controller]) {

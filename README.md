@@ -83,6 +83,10 @@ which covers the whole Mac: with **Choose Apps**, macOS 27.3.1 still hides the
 list of devices. Remove it whenever you aren't moving controllers. MacTools
 confirms only a question that names the controller.
 
+If the same thing changes nothing three times, it stops believing the list that
+says otherwise and tries to connect the controller anyway, or reopens System
+Settings and starts afresh.
+
 Pair a new controller in System Settings the first time. From then on MacTools
 remembers its name and address, even while it's forgotten.
 
@@ -125,6 +129,10 @@ your browser with its name.
 swift test
 ./build.sh       # build/MacTools.app
 ```
+
+Real controller runs are kept in `Tests/ControllersTests/Logs` and played back by
+the tests. `Tests/add-log.py <log> <name>` adds one, without its names and
+addresses.
 
 The same program answers `status`, `controllers list|repair|forget <name>` and
 `disk show|scan|history|list` in a terminal.

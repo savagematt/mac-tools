@@ -1,0 +1,43 @@
+    0.06  State: 00-00-00-00-00-01 paired according to IOBluetooth, the Low Energy list, System Information; not connected
+    0.06  Step 1: forget 00-00-00-00-00-01, as an old entry is listed
+    1.19    Settings: pressed Forget This Device
+    1.85    Settings: confirmed Forget Device
+    2.75    It’s off the lists
+    2.82  State: 00-00-00-00-00-01 not on any paired list; not connected
+    6.11  Step 5: scan, as nothing is in the way
+   18.12    Saw: nothing
+   18.23  Step 6: scan, as nothing is in the way
+   30.24    Saw: nothing
+   30.34  Step 7: scan, as nothing is in the way
+   42.35    Saw: nothing
+   42.47  Step 8: scan, as nothing is in the way
+   54.48    Saw: nothing
+   54.74  Step 9: scan, as nothing is in the way
+   66.75    Saw: nothing
+   66.83  Step 10: scan, as nothing is in the way
+   78.84    Saw: nothing
+   78.97  Step 11: scan, as nothing is in the way
+   90.98    Saw: nothing
+   91.08  Step 12: scan, as nothing is in the way
+  103.08    Saw: nothing
+  103.26  Step 13: scan, as nothing is in the way
+  115.26    Saw: nothing
+  115.39  Step 14: scan, as nothing is in the way
+  127.40    Saw: nothing
+  127.50  Step 15: scan, as nothing is in the way
+  139.51    Saw: nothing
+  139.70  Step 16: scan, as nothing is in the way
+  151.74    Saw: nothing
+  151.90  Step 17: scan, as nothing is in the way
+  163.90    Saw: nothing
+  164.06  Step 18: scan, as nothing is in the way
+  176.09    Saw: nothing
+  176.22  Step 19: scan, as nothing is in the way
+  188.23    Saw: nothing
+  188.36  Step 20: scan, as nothing is in the way
+  200.36    Saw: nothing
+  200.50  Step 21: scan, as nothing is in the way
+  212.50    Saw: nothing
+  212.69  Step 22: scan, as nothing is in the way
+  224.69    Saw: nothing
+  224.82  ENDED

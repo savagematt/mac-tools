@@ -37,6 +37,21 @@ public struct ControllerStatus: Equatable, Sendable {
         self.connectedIn = connectedIn
     }
 
+    /// `listedIn` as macOS gives it. System Information is the last to notice that a
+    /// pairing is deleted, so alone it only counts if it's connected.
+    public init(listedIn: [String], connectedIn: [String]) {
+        let real = !connectedIn.isEmpty || listedIn.contains { $0 != Self.slowList }
+        self.init(pairedIn: real ? listedIn : [], connectedIn: connectedIn, leftIn: real ? [] : listedIn)
+    }
+    public static let slowList = "System Information"
+
+    /// Without taking the word of some lists, unless it's connected.
+    func doubting(_ lists: Set<String>) -> ControllerStatus {
+        guard !connected else { return self }
+        return ControllerStatus(pairedIn: pairedIn.filter { !lists.contains($0) }, connectedIn: [],
+                                leftIn: leftIn + pairedIn.filter(lists.contains))
+    }
+
     var text: String {
         (paired ? "paired according to \(pairedIn.joined(separator: ", "))" : "not on any paired list")
             + (leftIn.isEmpty ? "" : ", but a leftover entry is in \(leftIn.joined(separator: ", "))")
@@ -50,7 +65,8 @@ public protocol ControllerSystem {
     /// Why Bluetooth can't be used, if it can't.
     func problem() -> String?
     func status(_ address: String) -> ControllerStatus
-    func forget(_ address: String, log: (String) -> Void)
+    /// False if macOS couldn't even be asked.
+    func forget(_ address: String, log: (String) -> Void) -> Bool
     /// Devices ready to pair. Returns early once `wanted` is seen.
     func scan(for wanted: Controller, seconds: Double, log: (String) -> Void) -> [Controller]
     /// The ways there are to pair; which one works varies.
@@ -61,6 +77,8 @@ public protocol ControllerSystem {
     /// False if macOS didn't keep the name.
     func rename(_ address: String, to name: String) -> Bool
     func wait(seconds: Double)
+    /// Called when stuck, to start afresh with whatever might be in a bad state.
+    func refresh(log: (String) -> Void)
     /// Seconds, from any starting point.
     func now() -> Double
 }

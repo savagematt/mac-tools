@@ -1,0 +1,10 @@
+    0.11  State: 00-00-00-00-00-01 paired according to IOBluetooth, the Low Energy list, System Information; not connected
+    0.11  Step 1: forget 00-00-00-00-00-01, as an old entry is listed
+   10.37    Still listed after 4 seconds
+   10.53  Step 2: forget 00-00-00-00-00-01, as an old entry is listed
+   22.57    Still listed after 4 seconds
+   22.73  Step 3: forget 00-00-00-00-00-01, as an old entry is listed
+   34.40    Still listed after 4 seconds
+   34.48  Step 4: forget 00-00-00-00-00-01, as an old entry is listed
+   46.27    Still listed after 4 seconds
+   46.37  ENDED

@@ -1,0 +1,22 @@
+    0.09  State: 00-00-00-00-00-01 paired according to IOBluetooth, the Low Energy list, System Information; not connected
+    0.09  Step 1: forget 00-00-00-00-00-01, as an old entry is listed
+    0.66    Settings: pressed Forget This Device
+    1.31    Settings: confirmed Forget Device, error -25205
+    6.24    Still listed after 4 seconds
+    6.32  State: 00-00-00-00-00-01 paired according to System Information; not connected
+    6.32  Step 2: forget 00-00-00-00-00-01, as an old entry is listed
+    8.35    Settings: pressed Forget This Device
+    9.41    Settings: confirmed Forget Device, error -25205
+   14.34    Still listed after 4 seconds
+   14.41  Step 3: forget 00-00-00-00-00-01, as an old entry is listed
+   24.96    Still listed after 4 seconds
+   25.09  Step 4: forget 00-00-00-00-00-01, as an old entry is listed
+   46.25    It’s off the lists
+   46.32  State: 00-00-00-00-00-01 not on any paired list; not connected
+   49.76  Step 8: scan, as nothing is in the way
+   59.05    Saw: wanted
+   59.22  Step 9: pair with 00-00-00-00-00-01 by Connect in System Settings, as nothing is in the way and it’s in pairing mode
+   59.29    Settings: pressed Connect
+   60.39  State: 00-00-00-00-00-01 paired according to System Information; connected according to System Information
+   63.93  State: 00-00-00-00-00-01 paired according to IOBluetooth, the Low Energy list, System Information; connected according to IOBluetooth, System Information
+   66.35  WORKED

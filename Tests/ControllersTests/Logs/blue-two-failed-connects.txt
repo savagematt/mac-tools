@@ -1,0 +1,44 @@
+    0.11  State: 00-00-00-00-00-01 not on any paired list; not connected
+    3.40  Step 4: scan, as nothing is in the way
+   16.26    Saw: nothing
+   16.48  Step 5: scan, as nothing is in the way
+   17.60    Saw: wanted
+   17.69  Step 6: pair with 00-00-00-00-00-01 by Connect in System Settings, as nothing is in the way and it’s in pairing mode
+   17.74    Settings: pressed Connect
+   32.79    Not paired after 15 seconds
+   36.55  Step 10: scan, as nothing is in the way
+   49.50    Saw: nothing
+   49.60  Step 11: scan, as nothing is in the way
+   62.34    Saw: nothing
+   62.51  Step 12: scan, as nothing is in the way
+   75.25    Saw: nothing
+   75.44  Step 13: scan, as nothing is in the way
+   88.19    Saw: nothing
+   88.31  Step 14: scan, as nothing is in the way
+  101.16    Saw: nothing
+  101.35  Step 15: scan, as nothing is in the way
+  106.71    Saw: wanted
+  106.80  Step 16: pair with 00-00-00-00-00-01 by IOBluetooth, as nothing is in the way and it’s in pairing mode
+  106.85    Settings: pressed Connect
+  122.22    Not paired after 15 seconds
+  125.82  Step 20: scan, as nothing is in the way
+  138.61    Saw: nothing
+  138.81  Step 21: scan, as nothing is in the way
+  151.52    Saw: nothing
+  151.68  Step 22: scan, as nothing is in the way
+  164.48    Saw: nothing
+  164.62  Step 23: scan, as nothing is in the way
+  177.44    Saw: nothing
+  177.73  Step 24: scan, as nothing is in the way
+  190.47    Saw: nothing
+  190.57  Step 25: scan, as nothing is in the way
+  203.39    Saw: nothing
+  203.64  Step 26: scan, as nothing is in the way
+  216.54    Saw: nothing
+  216.75  Step 27: scan, as nothing is in the way
+  229.68    Saw: nothing
+  229.80  Step 28: scan, as nothing is in the way
+  242.76    Saw: nothing
+  242.92  Step 29: scan, as nothing is in the way
+  256.19    Saw: nothing
+  256.32  ENDED
