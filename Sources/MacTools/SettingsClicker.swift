@@ -84,14 +84,75 @@ final class SettingsClicker {
         return run(log) { items, wrong in forgetStep(items, name: name, labels: self.labels, wrongDevice: wrong, byMenu: self.byMenu) }
     }
 
+    /// The next way to try first. One that led nowhere goes to the back.
+    private var ways = ConnectWay.allCases
+
+    /// True once Connect is pressed.
     func connect(_ name: String, log: (String) -> Void) -> Bool {
-        run(log) { items, _ in connectStep(items, name: name, labels: self.labels) }
+        guard let app = open(log) else { return false }
+        for way in ways {
+            var pointer: CGPoint?
+            defer { if let pointer { Self.point(at: pointer) } }
+            var revealed = false, why = "", seen = Set<String>()
+            for _ in 0..<8 {
+                let (items, elements) = read(app)
+                switch connectStep(items, name: name, labels: labels, way: way, revealed: revealed) {
+                case .press(let i):
+                    let e = AXUIElementPerformAction(elements[i], kAXPressAction as CFString)
+                    log("Settings: pressed Connect\(revealed ? ", from \(way.rawValue)" : "")\(e == .success ? "" : ", answer \(e.rawValue)")")
+                    ways.removeAll { $0 == way }
+                    ways.append(way)
+                    return true
+                case .reveal(_, let i):
+                    revealed = true
+                    AXUIElementPerformAction(elements[i], "AXScrollToVisible" as CFString)
+                    switch way {
+                    case .menu: AXUIElementPerformAction(elements[i], kAXShowMenuAction as CFString)
+                    case .details: AXUIElementPerformAction(elements[i], kAXPressAction as CFString)
+                    case .hover:
+                        // Only the front window notices the pointer.
+                        DispatchQueue.main.sync { _ = NSRunningApplication.runningApplications(withBundleIdentifier: Self.bundle).first?.activate() }
+                        Thread.sleep(forTimeInterval: 0.3)
+                        pointer = CGEvent(source: nil)?.location
+                        let f = frame(elements[i])
+                        Self.point(at: CGPoint(x: f.midX - 1, y: f.midY))
+                        Self.point(at: CGPoint(x: f.midX, y: f.midY))
+                    }
+                    log("Settings: looking for Connect by \(way.rawValue)")
+                case .missing(let reason):
+                    why = reason
+                    for t in items where t.role == "AXMenuItem" || revealed && way == .details && t.role == "AXButton" { seen.formUnion(t.texts) }
+                }
+                Thread.sleep(forTimeInterval: 0.25)
+            }
+            log("Settings: \(why)" + (seen.isEmpty ? "" : ", only \(seen.sorted())"))
+            tidy(app)
+        }
+        refusals(app, log)
+        describe(read(app).items, log)
+        restart = true
+        return false
     }
 
-    /// Whether the page has a Connect button for it now.
+    /// Closes a menu or details left open.
+    private func tidy(_ app: AXUIElement) {
+        let (items, elements) = read(app)
+        for (i, e) in zip(items, elements) where i.role == "AXMenu" { AXUIElementPerformAction(e, kAXCancelAction as CFString) }
+        guard items.contains(where: { $0.role == "AXButton" && $0.texts.contains(labels.forgetThisDevice) }),
+              let done = items.firstIndex(where: { $0.role == "AXButton" && $0.texts.contains(labels.done) }) else { return }
+        AXUIElementPerformAction(elements[done], kAXPressAction as CFString)
+        Thread.sleep(forTimeInterval: 0.5)
+    }
+
+    private static func point(at p: CGPoint) {
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
+    }
+
+    /// Whether the page has it now. For one that isn't paired that means it can be
+    /// connected, though the button may be hidden.
     func offers(_ name: String, log: (String) -> Void) -> Bool {
-        guard let app = open(log), case .connect = connectStep(read(app).items, name: name, labels: labels) else { return false }
-        return true
+        guard let app = open(log) else { return false }
+        return read(app).items.contains { $0.role == "AXStaticText" && $0.texts.contains(name) }
     }
 
     /// What the page says about it now, without opening the page.
@@ -99,7 +160,7 @@ final class SettingsClicker {
         guard let app = running() else { return ("System Settings isn’t open", false, false) }
         let items = read(AXUIElementCreateApplication(app.processIdentifier)).items
         var offered = false
-        if case .connect = connectStep(items, name: name, labels: labels) { offered = true }
+        if case .press = connectStep(items, name: name, labels: labels, way: .hover) { offered = true }
         return (rowText(items, name: name), items.contains { $0.role == "AXStaticText" && $0.texts.contains(name) }, offered)
     }
 
@@ -123,9 +184,6 @@ final class SettingsClicker {
             switch step {
             case .confirm(let i):
                 press(i, "confirmed Forget Device")
-                return true
-            case .connect(let i):
-                press(i, "pressed Connect")
                 return true
             case .choose(let i): press(i, "pressed Forget This Device")
             case .details(let i): press(i, "opened the details")

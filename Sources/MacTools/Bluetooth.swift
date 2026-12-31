@@ -60,6 +60,13 @@ final class RealControllers: ControllerSystem {
 
     static func pairedControllers() -> [Controller] { profile().filter(\.gamepad).map(\.device) }
 
+    static func pairedAddresses() -> Set<String> {
+        func get() -> Set<String> {
+            Set((IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? []).compactMap { $0.addressString.map(normalize) })
+        }
+        return Thread.isMainThread ? get() : DispatchQueue.main.sync(execute: get)
+    }
+
     func problem() -> String? {
         if [.denied, .restricted].contains(CBManager.authorization) {
             return "MacTools isn’t allowed to use Bluetooth. Allow it in System Settings → Privacy & Security → Bluetooth."
@@ -100,8 +107,9 @@ final class RealControllers: ControllerSystem {
             return s
         }
         if let d = Self.profile().first(where: { $0.device.address == address }) {
-            s.pairedIn.append("System Information")
             if d.connected { s.connectedIn.append("System Information") }
+            // It's the last to notice that a pairing is deleted.
+            if s.paired || d.connected { s.pairedIn.append("System Information") } else { s.leftIn.append("System Information") }
         }
         return s
     }
@@ -129,7 +137,7 @@ final class RealControllers: ControllerSystem {
         var onPage = false
         repeat {
             onPage = settings.offers(wanted.name, log: log)
-            if onPage { log("System Settings offers to connect it") }
+            if onPage { log("System Settings lists it") }
             let says = settings.row(wanted.name).text
             if says != lastSaid { log("The page says: \(says)") }
             lastSaid = says
@@ -291,7 +299,9 @@ enum RememberedControllers {
         let paired = RealControllers.pairedControllers()
         let all = merge(remembered: load(), paired: paired)
         save(all)
-        return (all, Set(paired.map(\.address)))
+        // Not those that are only left over.
+        let real = RealControllers.pairedAddresses()
+        return (all, Set(paired.map(\.address)).intersection(real))
     }
 
     /// After re-pairing, in case the controller's address changed.

@@ -64,9 +64,11 @@ controller, here or in the menu, does the repeated clicking that System Settings
 needs. It forgets any old entry until it's off every list and stays off, asks
 you to hold the pair button, and pairs until the controller stays connected for
 five seconds. A controller that's already connected is left as it is. **Forget**
-does only the forgetting. If the old entry comes back it forgets that again.
-It goes on until it works or you press Stop, or after 15 minutes of not seeing
-the controller. Then it gives the controller its name back. A log shows each try
+does only the forgetting. System Settings often goes on showing a forgotten
+controller that's in pairing mode, with a hidden Connect button: Re-pair presses
+that instead of forgetting it again. If the old pairing comes back it forgets
+that again. It goes on until it works or you press Stop, or after 15 minutes
+without it pairing. Then it gives the controller its name back. A log shows each try
 and what macOS said. Each run is also saved to a file, with what the Bluetooth
 service logged, in `.scratch/logs` of the checkout it was installed from. It
 holds the names and addresses of nearby Bluetooth devices, so read it before

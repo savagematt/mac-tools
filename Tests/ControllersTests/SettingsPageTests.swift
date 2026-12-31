@@ -37,8 +37,29 @@ private let list = [
 }
 
 @Test func connectsTheRightRow() {
-    #expect(connectStep(list, name: "Xbox Wireless Controller", labels: labels) == .connect(6))
-    #expect(connectStep(list, name: "Blue XBox", labels: labels) == .missing("Blue XBox has no Connect button"))
+    func step(_ items: [ScreenItem], _ name: String, _ way: ConnectWay, _ revealed: Bool = false) -> ConnectStep {
+        connectStep(items, name: name, labels: labels, way: way, revealed: revealed)
+    }
+    #expect(step(list, "Xbox Wireless Controller", .menu) == .press(6))
+    // The button is hidden, as for a leftover entry.
+    #expect(step(list, "Blue XBox", .menu) == .reveal(.menu, 0))
+    #expect(step(list, "Blue XBox", .hover) == .reveal(.hover, 0))
+    #expect(step(list, "Blue XBox", .details) == .reveal(.details, 2))
+    #expect(step(list, "Green", .menu) == .missing("Green isn’t on the page"))
+
+    let menu = list + [item("AXMenuItem", "Forget…"), item("AXMenuItem", "Connect")]
+    #expect(step(menu, "Blue XBox", .menu, true) == .press(8))
+    // A menu it didn't open could be another device's.
+    #expect(step(menu, "Blue XBox", .menu) == .reveal(.menu, 0))
+    #expect(step(list, "Blue XBox", .menu, true) == .missing("no Connect in its right-click menu"))
+
+    let hovered = list + [item("AXButton", "Connect", x: 380, y: 100, w: 60)]
+    #expect(step(hovered, "Blue XBox", .hover, true) == .press(7))
+}
+
+@Test func prefersTheControllerNearbyToItsLeftoverEntry() {
+    let both = list + [item("AXStaticText", "Blue XBox", x: 50, y: 500)]
+    #expect(connectStep(both, name: "Blue XBox", labels: labels, way: .menu) == .reveal(.menu, 7))
 }
 
 @Test func forgetsFromTheRightClickMenu() {
@@ -61,7 +82,7 @@ private let list = [
 @Test func waitsWhileMacOSIsConnecting() {
     #expect(keepWaiting(offered: true, unseen: 0, seconds: 1))
     #expect(!keepWaiting(offered: true, unseen: 0, seconds: 5))
-    #expect(keepWaiting(offered: false, unseen: 0, seconds: 70))
-    #expect(!keepWaiting(offered: false, unseen: 0, seconds: 91))
-    #expect(!keepWaiting(offered: false, unseen: 11, seconds: 20))
+    #expect(keepWaiting(offered: false, unseen: 0, seconds: 15))
+    #expect(!keepWaiting(offered: false, unseen: 0, seconds: 21))
+    #expect(!keepWaiting(offered: false, unseen: 11, seconds: 15))
 }

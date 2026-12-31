@@ -47,7 +47,6 @@ public enum PageStep: Equatable, Sendable {
     case cancel(Int)
     /// Closes the details of another device.
     case close(Int)
-    case connect(Int)
     case missing(String)
 }
 
@@ -78,17 +77,44 @@ public func forgetStep(_ items: [ScreenItem], name: String, labels: PageLabels, 
     }
 }
 
-public func connectStep(_ items: [ScreenItem], name: String, labels: PageLabels) -> PageStep {
-    switch row(items, name) {
-    case .none: return .missing("\(name) isn’t on the page")
-    case .several: return .missing("more than one device is called \(name)")
-    case .one(let text, _):
-        let y = items[text].frame.midY
-        let connect = items.indices.first {
-            items[$0].pressable && items[$0].says(labels.connect) && items[$0].frame.minY <= y && y <= items[$0].frame.maxY
-        }
-        return connect.map(PageStep.connect) ?? .missing("\(name) has no Connect button")
+/// Ways to get at a device's Connect button, which the page shows only while the
+/// pointer is over the row.
+public enum ConnectWay: String, CaseIterable, Sendable {
+    case menu = "its right-click menu", details = "its details", hover = "pointing at it"
+}
+
+public enum ConnectStep: Equatable, Sendable {
+    case press(Int)
+    /// Do this to the item, to bring up the button.
+    case reveal(ConnectWay, Int)
+    case missing(String)
+}
+
+/// `revealed` is the way just used on this device's row, so that what is open is
+/// known to be about it.
+public func connectStep(_ items: [ScreenItem], name: String, labels: PageLabels, way: ConnectWay,
+                        revealed: Bool = false) -> ConnectStep {
+    let names = items.indices.filter { items[$0].role == "AXStaticText" && items[$0].says(name) }
+    if revealed, way == .menu, let i = items.firstIndex(where: { $0.role == "AXMenuItem" && $0.says(labels.connect) }) { return .press(i) }
+    // The details have the button that forgets.
+    let detailsOpen = items.contains { $0.role == "AXButton" && $0.says(labels.forgetThisDevice) }
+    if revealed, way == .details, detailsOpen,
+       let i = items.firstIndex(where: { $0.role == "AXButton" && $0.says(labels.connect) }) { return .press(i) }
+    // A leftover entry can be on the page as well as the controller nearby, which is lower.
+    guard let text = names.max(by: { items[$0].frame.midY < items[$1].frame.midY }) else { return .missing("\(name) isn’t on the page") }
+    func level(_ i: Int) -> Bool {
+        names.contains { items[i].frame.minY <= items[$0].frame.midY && items[$0].frame.midY <= items[i].frame.maxY }
     }
+    if let i = items.indices.first(where: { items[$0].role == "AXButton" && items[$0].says(labels.connect) && level($0) }) { return .press(i) }
+    if revealed { return .missing("no Connect in \(way.rawValue)") }
+    if way == .details {
+        let y = items[text].frame.midY
+        let button = items.indices.filter {
+            items[$0].role == "AXButton" && items[$0].frame.minX >= items[text].frame.minX && items[$0].frame.minY <= y && y <= items[$0].frame.maxY
+        }.max { items[$0].frame.minX < items[$1].frame.minX }
+        return button.map { .reveal(.details, $0) } ?? .missing("\(name) has no details button")
+    }
+    return .reveal(way, text)
 }
 
 /// What the page says on a device's row, such as "Not Connected", for the log.
@@ -103,13 +129,13 @@ public func rowText(_ items: [ScreenItem], name: String) -> String {
     return near.map { ($0.role == "AXButton" ? "button " : "") + $0.texts.joined(separator: " / ") }.joined(separator: ", ")
 }
 
-/// Whether to go on waiting after pressing Connect `seconds` ago. macOS can take
-/// over a minute, and the button is away meanwhile. `unseen` is how long the
-/// device has been off the page.
+/// Whether to go on waiting after pressing Connect `seconds` ago. When it works it
+/// takes about a second, and up to four to be on every list. `unseen` is how long
+/// the device has been off the page.
 public func keepWaiting(offered: Bool, unseen: Double, seconds: Double) -> Bool {
     // The button takes a moment to go.
     if offered { return seconds < 4 }
-    return unseen < 10 && seconds < 90
+    return unseen < 10 && seconds < 20
 }
 
 private enum Row {

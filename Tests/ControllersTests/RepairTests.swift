@@ -27,6 +27,8 @@ private final class Fake: ControllerSystem {
     var pairCount = 0
     /// Paired and working from the start, until forgotten.
     var working = false
+    /// Still shown after it's forgotten.
+    var leavesEntry = false
     private var pairedAt = 0.0
     var keepsNames = true
     var names: [String: String] = [:]
@@ -42,7 +44,8 @@ private final class Fake: ControllerSystem {
             paired.insert(a)
         }
         let connected = paired.contains(a) && forgets == 0 && working || paired.contains(a) && pairCount > refusals && (pairCount > refusals + drops || clock < pairedAt + 3)
-        return ControllerStatus(pairedIn: paired.contains(a) ? ["a list"] : [], connectedIn: connected ? ["a source"] : [])
+        return ControllerStatus(pairedIn: paired.contains(a) ? ["a list"] : [], connectedIn: connected ? ["a source"] : [],
+                                leftIn: leavesEntry && !paired.contains(a) ? ["a slow list"] : [])
     }
     func forget(_ a: String, log: (String) -> Void) {
         forgets += 1
@@ -316,4 +319,28 @@ private final class Fake: ControllerSystem {
     absent.paired = []
     #expect(absent.run().outcome.ok)
     #expect(absent.forgets == 0 && absent.pairCount == 1)
+}
+
+/// macOS goes on showing a forgotten controller that is in pairing mode.
+@Test func connectsALeftoverEntryInsteadOfForgettingItAgain() {
+    let fake = Fake()
+    fake.leavesEntry = true
+    let r = fake.run()
+    #expect(r.outcome.ok)
+    #expect(fake.forgets == 1 && fake.pairCount == 1)
+    #expect(r.log.contains { $0.contains("a leftover entry is in a slow list") })
+
+    let only = Fake()
+    only.leavesEntry = true
+    let f = only.run(goal: .forgotten)
+    #expect(f.outcome.ok && only.forgets == 1)
+    #expect(f.outcome.message.contains("go on showing it"))
+}
+
+@Test func givesUpOnALeftoverEntryThatNeverPairs() {
+    let fake = Fake()
+    fake.leavesEntry = true
+    fake.workingMethod = 9
+    #expect(fake.run().outcome.message.contains("Gave up after 15 minutes"))
+    #expect(fake.forgets == 1)
 }

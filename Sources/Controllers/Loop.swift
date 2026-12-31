@@ -17,7 +17,7 @@ let settleSeconds = 15.0
 let scanSeconds = 12.0
 /// Scans that see only an Xbox controller with an unknown address before using it.
 let unknownScans = 2
-/// Without a sign of the controller, so that it doesn't scan for ever.
+/// Without pairing at all, so that it doesn't try for ever.
 let patienceSeconds = 900.0
 
 public enum Goal: Sendable {
@@ -79,16 +79,17 @@ func decide(_ s: State) -> (action: Action, why: String) {
 
     if let stale = s.stale { return (.forget(stale), "an old entry is listed") }
     guard let gone = s.goneSince, s.now - gone >= goneSeconds else {
-        return (.wait(1), "no old entry, seeing if it stays away")
+        return (.wait(1), "no pairing, seeing if it stays away")
     }
     if s.goal == .forgotten { return (.finishForgotten, "no list has it") }
 
+    // Before trying again, as a leftover entry can be there without the controller.
+    if let since = s.searchingSince, s.now - since >= patienceSeconds { return (.giveUp, "it hasn’t paired for too long") }
     if let visible = s.visible {
         // The way that has failed least lately.
         let method = s.misses.indices.min { (s.misses[$0], $0) < (s.misses[$1], $1) } ?? 0
         return (.pair(visible, method: method), "nothing is in the way and it’s in pairing mode")
     }
-    if let since = s.searchingSince, s.now - since >= patienceSeconds { return (.giveUp, "no sign of it for too long") }
     return (.scan, "nothing is in the way")
 }
 
@@ -157,7 +158,7 @@ private struct Loop {
             if state.goneSince == nil { state.goneSince = state.now }
             if !cleared && state.now - state.goneSince! >= goneSeconds {
                 cleared = true
-                log("Goal 1 reached: no old entry on any list for \(Int(goneSeconds)) seconds")
+                log("Goal 1 reached: no pairing for \(Int(goneSeconds)) seconds")
             }
         } else if state.stale != nil {
             if state.goneSince != nil { log("The old entry came back") }
@@ -206,7 +207,7 @@ private struct Loop {
         case .pair(let target, let method):
             pairings += 1
             // macOS can offer to connect a controller that isn't in pairing mode.
-            say("Found it. Pairing, try \(pairings)…" + (pairings > 1 ? " \(ask)" : ""))
+            say("Found it. Pairing, try \(pairings)…" + (pairings > 1 || state.statuses[target.address]?.leftIn.isEmpty == false ? " \(ask)" : ""))
             let ok = system.pair(target, method: method, log: { log("  " + $0) })
             // Until it proves steady, which ends the loop.
             state.misses[method] += 1
@@ -217,7 +218,7 @@ private struct Loop {
             state.askedToConnect = state.pairedAt
             state.connectedSince = nil
             state.visible = nil
-            state.searchingSince = nil
+            if ok { state.searchingSince = nil }
 
         case .connect(let address):
             state.askedToConnect = state.now
@@ -232,10 +233,11 @@ private struct Loop {
 
         case .finishForgotten:
             return RepairOutcome(ok: true, message: forgets == 0 ? "\(wanted.name) wasn’t on any list, so there was nothing to forget."
-                : "\(wanted.name) is forgotten, after \(tally).", controller: nil)
+                : "\(wanted.name) is forgotten, after \(tally)."
+                + (state.statuses[wanted.address]?.leftIn.isEmpty == false ? " System Settings can go on showing it for a while, with a Connect button." : ""), controller: nil)
 
         case .giveUp:
-            return RepairOutcome(ok: false, message: "Gave up after 15 minutes without seeing \(wanted.name) in pairing mode. It’s forgotten, so just try again.", controller: nil)
+            return RepairOutcome(ok: false, message: "Gave up after 15 minutes, as \(wanted.name) didn’t pair. It’s forgotten, so just try again.", controller: nil)
         }
         return nil
     }

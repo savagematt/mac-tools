@@ -24,16 +24,22 @@ public struct ControllerStatus: Equatable, Sendable {
     public var pairedIn: [String]
     /// The sources that say it's connected.
     public var connectedIn: [String]
+    /// Lists that go on showing it although macOS has deleted the pairing, which
+    /// they do for a controller in pairing mode. Forgetting it again only gets the
+    /// answer "Not paired"; connecting it works.
+    public var leftIn: [String]
     public var paired: Bool { !pairedIn.isEmpty }
     public var connected: Bool { !connectedIn.isEmpty }
 
-    public init(pairedIn: [String], connectedIn: [String]) {
+    public init(pairedIn: [String], connectedIn: [String], leftIn: [String] = []) {
         self.pairedIn = pairedIn
+        self.leftIn = leftIn
         self.connectedIn = connectedIn
     }
 
     var text: String {
         (paired ? "paired according to \(pairedIn.joined(separator: ", "))" : "not on any paired list")
+            + (leftIn.isEmpty ? "" : ", but a leftover entry is in \(leftIn.joined(separator: ", "))")
             + (connected ? "; connected according to \(connectedIn.joined(separator: ", "))" : "; not connected")
     }
 }
